@@ -14,13 +14,18 @@ use Throwable;
 class FamilyController extends Controller
 {
     /**
-     * List all families the authenticated user belongs to along with their role.
+     * List all families the authenticated user belongs to along with their role and member count.
      */
     public function index(Request $request): JsonResponse
     {
         try {
+            $families = $request->user()
+                ->families()
+                ->withCount('users')
+                ->get();
+
             return $this->successResponse([
-                'families' => $request->user()->families,
+                'families' => $families,
             ], 'Families retrieved successfully.');
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch families failed');

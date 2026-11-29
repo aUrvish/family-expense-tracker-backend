@@ -59,7 +59,15 @@ class MultiFamilySupportTest extends TestCase
             ])
             ->assertStatus(422);
 
-        // List families returns both as owner
+        // Add a second member to Primary Family so users_count differs from Second Family
+        $secondMember = User::create([
+            'name' => 'Second Member',
+            'email' => 'second@example.com',
+            'password' => 'Password123!',
+        ]);
+        Family::findOrFail($primaryFamilyId)->users()->attach($secondMember->id, ['role' => 'member']);
+
+        // List families returns both as owner with users_count
         $listRes = $this->withToken($token)
             ->withHeader('X-Family-Id', $primaryFamilyId)
             ->getJson('/api/families');
@@ -68,7 +76,9 @@ class MultiFamilySupportTest extends TestCase
 
         $families = collect($listRes->json('data.families'))->keyBy('name');
         $this->assertEquals('owner', $families['Primary Family']['pivot']['role']);
+        $this->assertEquals(2, $families['Primary Family']['users_count']);
         $this->assertEquals('owner', $families['Second Family']['pivot']['role']);
+        $this->assertEquals(1, $families['Second Family']['users_count']);
         $this->assertEquals(1, User::where('email', 'urvish@example.com')->count());
     }
 
