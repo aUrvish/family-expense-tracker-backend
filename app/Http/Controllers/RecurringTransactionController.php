@@ -9,6 +9,7 @@ use App\Services\CurrencyService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Throwable;
@@ -211,22 +212,50 @@ class RecurringTransactionController extends Controller
             $rawAmount = (float) $validated['amount'];
             $baseAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, Carbon::parse($startDate));
 
-            $recurring = RecurringTransaction::create([
-                'family_id' => $familyId,
-                'user_id' => $user->id,
-                'category_id' => $validated['category_id'],
-                'type' => $validated['type'],
-                'amount' => $baseAmount,
-                'frequency' => $validated['frequency'],
-                'interval' => $validated['interval'] ?? 1,
-                'start_date' => $startDate,
-                'end_date' => $endDate,
-                'next_due_date' => $startDate,
-                'status' => $validated['status'] ?? 'active',
-                'note' => $validated['note'] ?? null,
-                'payment_method' => $validated['payment_method'] ?? null,
-                'visibility' => $validated['visibility'] ?? 'shared',
-            ]);
+            $recurring = DB::transaction(function () use ($familyId, $user, $validated, $baseAmount, $startDate, $endDate) {
+                $recurring = RecurringTransaction::create([
+                    'family_id' => $familyId,
+                    'user_id' => $user->id,
+                    'category_id' => $validated['category_id'],
+                    'type' => $validated['type'],
+                    'amount' => $baseAmount,
+                    'frequency' => $validated['frequency'],
+                    'interval' => $validated['interval'] ?? 1,
+                    'start_date' => $startDate,
+                    'end_date' => $endDate,
+                    'next_due_date' => $startDate,
+                    'status' => $validated['status'] ?? 'active',
+                    'note' => $validated['note'] ?? null,
+                    'payment_method' => $validated['payment_method'] ?? null,
+                    'visibility' => $validated['visibility'] ?? 'shared',
+                ]);
+
+                if ($recurring->status === 'active' && $startDate <= now()->toDateString()) {
+                    Transaction::create([
+                        'family_id' => $recurring->family_id,
+                        'user_id' => $recurring->user_id,
+                        'category_id' => $recurring->category_id,
+                        'recurring_transaction_id' => $recurring->id,
+                        'type' => $recurring->type,
+                        'amount' => $recurring->amount,
+                        'date' => $startDate,
+                        'note' => $recurring->note ? "{$recurring->note} (Recurring)" : 'Recurring '.ucfirst($recurring->type),
+                        'payment_method' => $recurring->payment_method,
+                        'visibility' => $recurring->visibility,
+                    ]);
+
+                    $nextDue = $recurring->calculateNextDueDate($startDate);
+                    $isCompleted = $endDate && $nextDue->toDateString() > $endDate;
+
+                    $recurring->update([
+                        'last_generated_at' => now(),
+                        'next_due_date' => $nextDue->toDateString(),
+                        'status' => $isCompleted ? 'completed' : 'active',
+                    ]);
+                }
+
+                return $recurring;
+            });
 
             return $this->successResponse(
                 $this->formatRecurring($recurring->fresh(['category', 'user'])),

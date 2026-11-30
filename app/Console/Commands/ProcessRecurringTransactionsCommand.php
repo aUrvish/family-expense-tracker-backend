@@ -86,14 +86,7 @@ class ProcessRecurringTransactionsCommand extends Command
                     }
 
                     // Calculate next cycle
-                    $interval = max(1, (int) $recurring->interval);
-                    $nextDue = match ($recurring->frequency) {
-                        'daily' => Carbon::parse($dueDate)->addDays($interval),
-                        'weekly' => Carbon::parse($dueDate)->addWeeks($interval),
-                        'monthly' => Carbon::parse($dueDate)->addMonthsNoOverflow($interval),
-                        'yearly' => Carbon::parse($dueDate)->addYearsNoOverflow($interval),
-                        default => Carbon::parse($dueDate)->addMonthsNoOverflow(1),
-                    };
+                    $nextDue = $recurring->calculateNextDueDate($dueDate);
 
                     $isCompleted = $recurring->end_date && $nextDue->toDateString() > Carbon::parse($recurring->end_date)->toDateString();
 

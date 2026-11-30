@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -70,6 +71,23 @@ class RecurringTransaction extends Model
             'updated_at' => 'timestamp',
             'deleted_at' => 'timestamp',
         ];
+    }
+
+    /**
+     * Calculate the next due date after the given due date.
+     */
+    public function calculateNextDueDate(string $dueDate): Carbon
+    {
+        $interval = max(1, (int) $this->interval);
+        $date = Carbon::parse($dueDate);
+
+        return match ($this->frequency) {
+            'daily' => $date->addDays($interval),
+            'weekly' => $date->addWeeks($interval),
+            'monthly' => $date->addMonthsNoOverflow($interval),
+            'yearly' => $date->addYearsNoOverflow($interval),
+            default => $date->addMonthsNoOverflow(1),
+        };
     }
 
     /**

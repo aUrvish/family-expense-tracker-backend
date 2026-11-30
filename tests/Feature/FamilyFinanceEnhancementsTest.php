@@ -241,7 +241,14 @@ class FamilyFinanceEnhancementsTest extends TestCase
 
         $recurringId = $createResponse->json('data.id');
 
-        // 2. Process recurring transactions command
+        // First transaction is created immediately when start_date <= today
+        $this->assertDatabaseHas('transactions', [
+            'recurring_transaction_id' => $recurringId,
+            'amount' => '19.99',
+            'date' => $today,
+        ]);
+
+        // 2. Process recurring transactions command (does not duplicate today's transaction)
         $this->artisan('recurring:process')
             ->assertSuccessful();
 
@@ -556,6 +563,30 @@ class FamilyFinanceEnhancementsTest extends TestCase
 
         $updateRes->assertStatus(422)
             ->assertJsonValidationErrors(['category_id']);
+    }
+
+    public function test_recurring_transaction_with_future_start_date_does_not_create_transaction_immediately(): void
+    {
+        $futureDate = now()->addDays(5)->toDateString();
+
+        $res = $this->withToken($this->token)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/recurring-transaction/save', [
+                'category_id' => $this->category->id,
+                'type' => 'expense',
+                'amount' => 45.00,
+                'frequency' => 'monthly',
+                'start_date' => $futureDate,
+                'note' => 'Future Subscription',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.status', 'active');
+
+        $recurringId = $res->json('data.id');
+
+        $this->assertSame(0, Transaction::where('recurring_transaction_id', $recurringId)->count());
+        $this->assertSame($futureDate, Carbon::parse(RecurringTransaction::find($recurringId)->next_due_date)->toDateString());
     }
 
     public function test_category_restore_rejects_conflict_with_active_category(): void
