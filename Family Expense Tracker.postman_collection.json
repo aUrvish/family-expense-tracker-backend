@@ -1342,10 +1342,10 @@
                 "save"
               ]
             },
-            "description": "Create or upsert a category budget (category_id must be an expense category). Include id to update an existing budget.",
+            "description": "Create or upsert a single fixed category budget (category_id must be an expense category). Include id to update an existing budget.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category_id\": 1,\n  \"amount\": 1500,\n  \"month\": 11,\n  \"year\": 2026\n}",
+              "raw": "{\n  \"category_id\": 1,\n  \"amount\": 1500\n}",
               "options": {
                 "raw": {
                   "language": "json"

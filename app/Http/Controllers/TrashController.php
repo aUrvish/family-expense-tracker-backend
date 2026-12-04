@@ -116,7 +116,7 @@ class TrashController extends Controller
 
             $budgets = $isPersonal ? collect([]) : $budgetsQuery->get()->map(function (Budget $b) use ($format) {
                 $data = $b->toArray();
-                $date = Carbon::createFromDate($b->year, $b->month, 1)->endOfMonth();
+                $date = $b->updated_at ? Carbon::createFromTimestamp($b->updated_at) : now();
                 $data['display'] = $format($b->amount, $date);
 
                 return $data;

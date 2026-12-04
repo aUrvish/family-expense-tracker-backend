@@ -13,8 +13,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $family_id
  * @property int $category_id
  * @property string $amount Decimal amount
- * @property int $month
- * @property int $year
  * @property int|string|null $created_at
  * @property int|string|null $updated_at
  * @property int|string|null $deleted_at
@@ -23,8 +21,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'family_id',
     'category_id',
     'amount',
-    'month',
-    'year',
 ])]
 class Budget extends Model
 {
@@ -39,8 +35,6 @@ class Budget extends Model
     {
         return [
             'amount' => 'decimal:2',
-            'month' => 'integer',
-            'year' => 'integer',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',
             'deleted_at' => 'timestamp',

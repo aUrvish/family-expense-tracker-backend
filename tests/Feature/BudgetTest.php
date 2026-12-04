@@ -55,11 +55,11 @@ class BudgetTest extends TestCase
         $year = now()->year;
 
         // Set budgets matching the design: Total 65,000
-        Budget::create(['family_id' => $family->id, 'category_id' => $groceries->id, 'amount' => 15000, 'month' => $month, 'year' => $year]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $medical->id, 'amount' => 8000, 'month' => $month, 'year' => $year]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $bills->id, 'amount' => 14000, 'month' => $month, 'year' => $year]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $school->id, 'amount' => 12000, 'month' => $month, 'year' => $year]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $other->id, 'amount' => 16000, 'month' => $month, 'year' => $year]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $groceries->id, 'amount' => 15000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $medical->id, 'amount' => 8000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $bills->id, 'amount' => 14000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $school->id, 'amount' => 12000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $other->id, 'amount' => 16000]);
 
         $today = now()->toDateString();
 
@@ -128,15 +128,11 @@ class BudgetTest extends TestCase
             ->postJson('/api/budget/save', [
                 'category_id' => $category->id,
                 'amount' => 15000,
-                'month' => 11,
-                'year' => 2026,
             ]);
 
         $createResponse->assertStatus(201)
             ->assertJsonPath('status', true)
-            ->assertJsonPath('data.amount', '15000.00')
-            ->assertJsonPath('data.month', 11)
-            ->assertJsonPath('data.year', 2026);
+            ->assertJsonPath('data.amount', '15000.00');
 
         $budgetId = $createResponse->json('data.id');
 
@@ -147,8 +143,6 @@ class BudgetTest extends TestCase
                 'id' => $budgetId,
                 'category_id' => $category->id,
                 'amount' => 18000,
-                'month' => 11,
-                'year' => 2026,
             ]);
 
         $updateResponse->assertStatus(200)
@@ -179,8 +173,6 @@ class BudgetTest extends TestCase
             'family_id' => $family->id,
             'category_id' => $category->id,
             'amount' => 10000,
-            'month' => 11,
-            'year' => 2026,
         ]);
 
         $response = $this->withToken($token)
@@ -219,11 +211,74 @@ class BudgetTest extends TestCase
             ->postJson('/api/budget/save', [
                 'category_id' => $incomeCategory->id,
                 'amount' => 500,
-                'month' => 11,
-                'year' => 2026,
             ]);
 
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['category_id']);
+    }
+
+    public function test_fixed_budget_applies_across_months_and_recreates_after_soft_delete(): void
+    {
+        $family = Family::create(['name' => 'Sharma Household']);
+
+        $user = User::create([
+            'name' => 'Anita',
+            'email' => 'anita.fixed@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $category = Category::create(['name' => 'Groceries', 'slug' => 'groceries-fixed', 'icon' => 'cart', 'color' => '#10B981']);
+
+        $saveResponse = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/budget/save', [
+                'category_id' => $category->id,
+                'amount' => 10000,
+            ]);
+
+        $saveResponse->assertStatus(201);
+        $budgetId = $saveResponse->json('data.id');
+
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $user->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 2500,
+            'date' => '2027-01-15',
+            'visibility' => 'shared',
+        ]);
+
+        // Querying another month uses the same fixed budget against that month's expenses
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/budget?month=1&year=2027')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_budget', 10000)
+            ->assertJsonPath('data.summary.total_spent', 2500)
+            ->assertJsonPath('data.summary.remaining_budget', 7500);
+
+        // Soft-delete then save again for same category
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->deleteJson("/api/budget/{$budgetId}")
+            ->assertOk();
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/budget/save', [
+                'category_id' => $category->id,
+                'amount' => 12000,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.amount', '12000.00');
+
+        $this->assertDatabaseHas('budgets', [
+            'id' => $budgetId,
+            'amount' => 12000,
+            'deleted_at' => null,
+        ]);
     }
 }

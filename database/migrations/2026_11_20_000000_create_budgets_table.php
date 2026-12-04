@@ -16,12 +16,9 @@ return new class extends Migration
             $table->foreignUuid('family_id')->constrained('families')->cascadeOnDelete();
             $table->foreignId('category_id')->constrained('categories')->cascadeOnDelete();
             $table->decimal('amount', 12, 2);
-            $table->unsignedTinyInteger('month');
-            $table->unsignedSmallInteger('year');
             $table->timestamps();
 
-            $table->index(['family_id', 'month', 'year']);
-            $table->unique(['family_id', 'category_id', 'month', 'year']);
+            $table->unique(['family_id', 'category_id']);
         });
     }
 

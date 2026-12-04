@@ -123,14 +123,12 @@ class CurrencyReviewRegressionTest extends TestCase
             'date' => '2026-11-01',
         ]);
 
-        // User posts budget 190.00 EUR for Nov 2026
+        // User posts budget 190.00 EUR
         $response = $this->withToken($this->token)
             ->withHeader('X-Family-Id', $this->family->id)
             ->postJson('/api/budget/save', [
                 'category_id' => $this->category->id,
                 'amount' => 190.00,
-                'month' => 11,
-                'year' => 2026,
             ]);
 
         $response->assertStatus(201)
