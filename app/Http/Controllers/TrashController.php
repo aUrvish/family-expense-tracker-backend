@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Budget;
 use App\Models\Category;
 use App\Models\Debt;
 use App\Models\DebtSettlement;
@@ -51,12 +50,7 @@ class TrashController extends Controller
                 ->visibleTo($user)
                 ->with(['user', 'transaction', 'settlementTransaction', 'settlements.transaction']);
 
-            // 3. Trashed Budgets (household resource)
-            $budgetsQuery = Budget::onlyTrashed()
-                ->where('family_id', $familyId)
-                ->with(['category']);
-
-            // 4. Trashed Custom Categories (household resource)
+            // 3. Trashed Custom Categories (household resource)
             $categoriesQuery = Category::onlyTrashed()
                 ->where('family_id', $familyId);
 
@@ -89,14 +83,10 @@ class TrashController extends Controller
                 if (in_array($type, ['expense', 'income'])) {
                     $transactionsQuery->where('type', $type);
                     $recurringQuery->where('type', $type);
-                    if ($type === 'income') {
-                        $budgetsQuery->whereRaw('1 = 0');
-                    }
                 } elseif (in_array($type, ['lent', 'borrowed'])) {
                     $debtsQuery->where('type', $type);
                     $transactionsQuery->whereRaw('1 = 0');
                     $recurringQuery->whereRaw('1 = 0');
-                    $budgetsQuery->whereRaw('1 = 0');
                 }
             }
 
@@ -110,14 +100,6 @@ class TrashController extends Controller
             $debts = $debtsQuery->get()->map(function (Debt $debt) use ($format) {
                 $data = $debt->toArray();
                 $data['display'] = $format($debt->amount, $debt->date);
-
-                return $data;
-            });
-
-            $budgets = $isPersonal ? collect([]) : $budgetsQuery->get()->map(function (Budget $b) use ($format) {
-                $data = $b->toArray();
-                $date = $b->updated_at ? Carbon::createFromTimestamp($b->updated_at) : now();
-                $data['display'] = $format($b->amount, $date);
 
                 return $data;
             });
@@ -139,7 +121,6 @@ class TrashController extends Controller
             return $this->successResponse([
                 'transactions' => $transactions,
                 'debts' => $debts,
-                'budgets' => $budgets,
                 'categories' => $categories,
                 'recurring_transactions' => $recurring,
             ], 'Trash items retrieved successfully.');
@@ -212,10 +193,6 @@ class TrashController extends Controller
 
                 // Permanently delete trashed household items only when not in personal scope
                 if (! $isPersonal) {
-                    Budget::onlyTrashed()
-                        ->where('family_id', $familyId)
-                        ->forceDelete();
-
                     Category::onlyTrashed()
                         ->where('family_id', $familyId)
                         ->forceDelete();

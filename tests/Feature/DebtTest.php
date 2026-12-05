@@ -598,4 +598,50 @@ class DebtTest extends TestCase
             ->assertStatus(422)
             ->assertJsonStructure(['errors' => ['amount']]);
     }
+
+    public function test_debt_save_accepts_unix_timestamps_for_date_and_due_date(): void
+    {
+        $family = Family::create(['name' => 'Timestamp Debt Family']);
+
+        $user = User::create([
+            'name' => 'Alice',
+            'email' => 'alice.ts@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $createResponse = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'person_name' => 'Sam',
+                'type' => 'lent',
+                'amount' => 500,
+                'date' => 1796428800,
+                'due_date' => 1799020800,
+            ]);
+
+        $createResponse->assertStatus(201)
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.date', 1796428800)
+            ->assertJsonPath('data.due_date', 1799020800);
+
+        $debtId = $createResponse->json('data.id');
+
+        // Updating without resending date/due_date should also succeed
+        $updateResponse = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Sam Updated',
+                'type' => 'lent',
+                'amount' => 600,
+            ]);
+
+        $updateResponse->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.person_name', 'Sam Updated')
+            ->assertJsonPath('data.date', 1796428800)
+            ->assertJsonPath('data.due_date', 1799020800);
+    }
 }

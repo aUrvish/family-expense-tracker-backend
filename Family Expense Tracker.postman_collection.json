@@ -1381,35 +1381,6 @@
             },
             "description": ""
           }
-        },
-        {
-          "name": "Restore budget",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Family-Id",
-                "value": "{{familyId}}",
-                "description": "Family UUID"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/budget/{{budgetId}}/restore",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "budget",
-                "{{budgetId}}",
-                "restore"
-              ]
-            },
-            "description": "Restore a soft-deleted category budget."
-          }
         }
       ]
     },
@@ -1610,7 +1581,7 @@
                 "trash"
               ]
             },
-            "description": "Retrieve consolidated overview of all soft-deleted transactions, debts, budgets, categories, and recurring schedules for the family."
+            "description": "Retrieve consolidated overview of all soft-deleted transactions, debts, categories, and recurring schedules for the family."
           }
         },
         {

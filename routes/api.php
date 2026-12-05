@@ -90,6 +90,5 @@ Route::middleware(['auth:sanctum', IdentifyFamily::class])->group(function () {
         Route::get('/', 'index')->name('budgets.index');
         Route::post('/save', 'save')->name('budgets.save');
         Route::delete('/{id}', 'destroy')->name('budgets.destroy');
-        Route::post('/{id}/restore', 'restore')->name('budgets.restore');
     });
 });

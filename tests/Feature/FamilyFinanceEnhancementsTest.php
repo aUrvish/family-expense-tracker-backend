@@ -434,7 +434,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
             ->assertJsonFragment(['note' => 'User 1 shared groceries'])
             ->assertJsonFragment(['note' => 'User 1 personal secret expense']);
 
-        // 3. User 1 filters trash by visibility=personal: only personal items returned, budgets/categories empty
+        // 3. User 1 filters trash by visibility=personal: only personal items returned, categories empty
         $user1PersonalTrash = $this->withToken($this->token)
             ->withHeader('X-Family-Id', $this->family->id)
             ->getJson('/api/trash?visibility=personal');
@@ -442,7 +442,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
         $user1PersonalTrash->assertStatus(200)
             ->assertJsonFragment(['note' => 'User 1 personal secret expense'])
             ->assertJsonMissing(['note' => 'User 1 shared groceries'])
-            ->assertJsonPath('data.budgets', [])
+            ->assertJsonMissingPath('data.budgets')
             ->assertJsonPath('data.categories', []);
 
         // 4. User 1 filters trash by visibility=shared: only shared items returned

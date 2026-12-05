@@ -183,7 +183,7 @@ class BudgetTest extends TestCase
             ->assertJsonPath('status', true)
             ->assertJsonPath('message', 'Budget deleted successfully.');
 
-        $this->assertSoftDeleted('budgets', ['id' => $budget->id]);
+        $this->assertDatabaseMissing('budgets', ['id' => $budget->id]);
     }
 
     public function test_budget_with_income_category_is_rejected(): void
@@ -260,7 +260,7 @@ class BudgetTest extends TestCase
             ->assertJsonPath('data.summary.total_spent', 2500)
             ->assertJsonPath('data.summary.remaining_budget', 7500);
 
-        // Soft-delete then save again for same category
+        // Delete then save again for same category
         $this->withToken($token)
             ->withHeader('X-Family-Id', $family->id)
             ->deleteJson("/api/budget/{$budgetId}")
@@ -276,9 +276,9 @@ class BudgetTest extends TestCase
             ->assertJsonPath('data.amount', '12000.00');
 
         $this->assertDatabaseHas('budgets', [
-            'id' => $budgetId,
+            'family_id' => $family->id,
+            'category_id' => $category->id,
             'amount' => 12000,
-            'deleted_at' => null,
         ]);
     }
 }

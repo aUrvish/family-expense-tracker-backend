@@ -197,22 +197,15 @@ class BudgetController extends Controller
                 );
             }
 
-            $budget = Budget::withTrashed()
-                ->where('family_id', $familyId)
-                ->where('category_id', $validated['category_id'])
-                ->first();
-
-            if ($budget) {
-                $budget->amount = $baseAmount;
-                $budget->deleted_at = null;
-                $budget->save();
-            } else {
-                $budget = Budget::create([
+            $budget = Budget::updateOrCreate(
+                [
                     'family_id' => $familyId,
                     'category_id' => $validated['category_id'],
+                ],
+                [
                     'amount' => $baseAmount,
-                ]);
-            }
+                ]
+            );
 
             $budgetData = $budget->fresh(['category'])->toArray();
             $budgetData['display'] = $currencyService->formatWithDisplay((int) round((float) $budget->amount * 100), $currency, $budgetDate);
@@ -250,32 +243,6 @@ class BudgetController extends Controller
             return $this->successResponse(null, 'Budget deleted successfully.');
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete budget failed');
-        }
-    }
-
-    /**
-     * Restore a soft-deleted category budget.
-     */
-    public function restore(Request $request, int|string $id): JsonResponse
-    {
-        try {
-            $familyId = tenant('id');
-
-            if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
-            }
-
-            $budget = Budget::onlyTrashed()->where('family_id', $familyId)->find($id);
-
-            if (! $budget) {
-                return $this->errorResponse('Budget record not found.', 404);
-            }
-
-            $budget->restore();
-
-            return $this->successResponse(null, 'Budget restored successfully.');
-        } catch (Throwable $e) {
-            return $this->handleException($e, 'Restore budget failed');
         }
     }
 }

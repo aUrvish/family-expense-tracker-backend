@@ -7,7 +7,6 @@ use App\Models\Debt;
 use App\Models\DebtSettlement;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,16 +61,16 @@ class DebtController extends Controller
 
             // Filter by date range
             if ($request->filled('start_date')) {
-                $query->whereDate('date', '>=', Carbon::parse($request->input('start_date'))->toDateString());
+                $query->whereDate('date', '>=', $this->parseDate($request->input('start_date'))->toDateString());
             }
 
             if ($request->filled('end_date')) {
-                $query->whereDate('date', '<=', Carbon::parse($request->input('end_date'))->toDateString());
+                $query->whereDate('date', '<=', $this->parseDate($request->input('end_date'))->toDateString());
             }
 
             // Filter by due_date
             if ($request->filled('due_date')) {
-                $query->whereDate('due_date', Carbon::parse($request->input('due_date'))->toDateString());
+                $query->whereDate('due_date', $this->parseDate($request->input('due_date'))->toDateString());
             }
 
             $query->orderByDesc('date')->orderByDesc('id');
@@ -147,12 +146,12 @@ class DebtController extends Controller
                 $rawAmount = (float) $validated['amount'];
                 $note = $validated['note'] ?? null;
                 $date = $request->filled('date')
-                    ? Carbon::parse($request->input('date'))->toDateString()
-                    : ($debt->exists ? $debt->date : now()->toDateString());
+                    ? $this->parseDate($request->input('date'))->toDateString()
+                    : ($debt->exists ? $this->parseDate($debt->date)->toDateString() : now()->toDateString());
 
                 $dueDate = array_key_exists('due_date', $validated)
-                    ? ($request->filled('due_date') ? Carbon::parse($request->input('due_date'))->toDateString() : null)
-                    : ($debt->exists ? $debt->due_date : null);
+                    ? ($request->filled('due_date') ? $this->parseDate($request->input('due_date'))->toDateString() : null)
+                    : ($debt->exists && $debt->due_date ? $this->parseDate($debt->due_date)->toDateString() : null);
 
                 $visibility = $validated['visibility'] ?? ($debt->visibility ?? 'shared');
                 $status = $validated['status'] ?? ($debt->status ?? 'pending');
@@ -160,7 +159,7 @@ class DebtController extends Controller
 
                 $currency = tenant('currency') ?: config('app.base_currency', 'USD');
                 $currencyService = app(CurrencyService::class);
-                $baseAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, Carbon::parse($date));
+                $baseAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, $this->parseDate($date));
 
                 // 1. Initial Transaction (Lent => expense, Borrowed => income)
                 $initialAction = $type === 'lent' ? 'Lent to' : 'Borrowed from';
@@ -187,7 +186,7 @@ class DebtController extends Controller
                 if ($status === 'settled') {
                     $settleAction = $type === 'lent' ? 'Received from' : 'Paid to';
                     $settleNote = $note ? "Settled: {$settleAction} {$personName}: {$note}" : "Settled: {$settleAction} {$personName}";
-                    $settledDate = $debt->settled_at?->toDateString() ?? now()->toDateString();
+                    $settledDate = $debt->settled_at ? $this->parseDate($debt->settled_at)->toDateString() : now()->toDateString();
 
                     $settlementTx = Transaction::updateOrCreate(
                         ['id' => $debt->settlement_transaction_id],
@@ -294,7 +293,7 @@ class DebtController extends Controller
             $currency = tenant('currency') ?: config('app.base_currency', 'USD');
             $currencyService = app(CurrencyService::class);
             $settleDate = $request->filled('date')
-                ? Carbon::parse($request->input('date'))
+                ? $this->parseDate($request->input('date'))
                 : now();
 
             return DB::transaction(function () use ($id, $familyId, $user, $request, $currency, $currencyService, $settleDate) {
@@ -497,7 +496,7 @@ class DebtController extends Controller
         $format = function ($amount, $date) use ($currencyService, $currency): array {
             $cents = (int) round(((float) $amount) * 100);
 
-            return $currencyService->formatWithDisplay($cents, $currency, Carbon::parse($date ?? now()));
+            return $currencyService->formatWithDisplay($cents, $currency, $this->parseDate($date ?? now()));
         };
 
         $data = $debt->toArray();

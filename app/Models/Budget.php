@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * @property int $id
@@ -15,7 +14,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $amount Decimal amount
  * @property int|string|null $created_at
  * @property int|string|null $updated_at
- * @property int|string|null $deleted_at
  */
 #[Fillable([
     'family_id',
@@ -24,7 +22,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class Budget extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory;
 
     /**
      * Get the attributes that should be cast.
@@ -37,7 +35,6 @@ class Budget extends Model
             'amount' => 'decimal:2',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',
-            'deleted_at' => 'timestamp',
         ];
     }
 

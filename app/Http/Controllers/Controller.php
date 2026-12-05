@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -123,5 +124,21 @@ abstract class Controller
         ]);
 
         return $this->errorResponse('Internal Server Error', $status, null, $headers);
+    }
+
+    /**
+     * Parse either a Unix timestamp (seconds/milliseconds) or a date string into a Carbon instance.
+     */
+    protected function parseDate(mixed $value): Carbon
+    {
+        if (is_numeric($value)) {
+            $timestamp = (int) $value;
+
+            return $timestamp > 9999999999
+                ? Carbon::createFromTimestampMs($timestamp)
+                : Carbon::createFromTimestamp($timestamp);
+        }
+
+        return Carbon::parse($value);
     }
 }
