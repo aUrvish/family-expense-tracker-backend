@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Budget;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\CreditDebitService;
 use App\Services\CurrencyService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -47,6 +49,7 @@ class DashboardController extends Controller
 
                 return [
                     'amount' => $units,
+                    'cents' => $totalCents,
                     'display' => $currencyService->formatConverted($totalCents, $currency),
                 ];
             };
@@ -149,15 +152,43 @@ class DashboardController extends Controller
                 ->get()
                 ->map($formatRecent);
 
+            $householdData = [
+                'total_spend' => $household['amount'],
+                'display' => $household['display'],
+                'credit_debit' => app(CreditDebitService::class)->calculateForFamily($familyId, currency: $currency),
+                'members' => $membersSpend,
+                'recent_transactions' => $recentHouseholdTransactions,
+            ];
+
+            // 5. Household fixed budget summary (omitted when no budget is configured)
+            $totalBudgetBase = (float) Budget::where('family_id', $familyId)->sum('amount');
+
+            if ($totalBudgetBase > 0) {
+                $budgetDate = Carbon::createFromDate($year, $month, 1)->endOfMonth();
+                $budgetCents = (int) round($totalBudgetBase * 100);
+                $convertedBudgetCents = $currencyService->convert($budgetCents, $currency, $budgetDate);
+                $totalBudget = round($convertedBudgetCents / (10 ** $decimals), $decimals);
+                $remaining = max(0.0, round($totalBudget - $household['amount'], $decimals));
+                $remainingCents = max(0, $convertedBudgetCents - $household['cents']);
+                $percentage = $totalBudget > 0 ? round(($household['amount'] / $totalBudget) * 100, 2) : 0.0;
+                $status = $household['amount'] > $totalBudget ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track');
+
+                $householdData['budget'] = [
+                    'total_budget' => $totalBudget,
+                    'remaining' => $remaining,
+                    'percentage' => $percentage,
+                    'status' => $status,
+                    'display' => [
+                        'total_budget' => $currencyService->formatConverted($convertedBudgetCents, $currency),
+                        'remaining' => $currencyService->formatConverted($remainingCents, $currency),
+                    ],
+                ];
+            }
+
             $data = [
                 'month' => $monthName,
                 'currency' => $currency,
-                'household' => [
-                    'total_spend' => $household['amount'],
-                    'display' => $household['display'],
-                    'members' => $membersSpend,
-                    'recent_transactions' => $recentHouseholdTransactions,
-                ],
+                'household' => $householdData,
                 'personal' => [
                     'total_spend' => $personal['amount'],
                     'display' => $personal['display'],

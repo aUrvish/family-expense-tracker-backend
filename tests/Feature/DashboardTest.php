@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Budget;
 use App\Models\Category;
+use App\Models\Debt;
 use App\Models\Family;
 use App\Models\Transaction;
 use App\Models\User;
@@ -300,5 +302,152 @@ class DashboardTest extends TestCase
         $responseNov->assertStatus(200)
             ->assertJsonPath('data.month', 'November')
             ->assertJsonPath('data.household.total_spend', 8000);
+    }
+
+    public function test_dashboard_omits_budget_when_not_set_and_includes_it_when_configured(): void
+    {
+        $family = Family::create(['name' => 'Sharma Parivar']);
+
+        $anita = User::create([
+            'name' => 'Anita',
+            'email' => 'anita.budget@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($anita->id, ['role' => 'owner']);
+        $token = $anita->createToken('auth_token')->plainTextToken;
+
+        $category = Category::where('slug', 'groceries')->first();
+
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 48260,
+            'date' => now()->toDateString(),
+            'visibility' => 'shared',
+        ]);
+
+        // 1. No budget configured => household.budget is omitted from response
+        $withoutBudget = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard');
+
+        $withoutBudget->assertOk()
+            ->assertJsonMissingPath('data.household.budget');
+
+        // 2. Budget configured => household.budget is included
+        Budget::create([
+            'family_id' => $family->id,
+            'category_id' => $category->id,
+            'amount' => 65000,
+        ]);
+
+        $withBudget = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard');
+
+        $withBudget->assertOk()
+            ->assertJsonPath('data.household.total_spend', 48260)
+            ->assertJsonPath('data.household.budget.total_budget', 65000)
+            ->assertJsonPath('data.household.budget.remaining', 16740)
+            ->assertJsonPath('data.household.budget.percentage', 74.25)
+            ->assertJsonPath('data.household.budget.status', 'on_track');
+    }
+
+    public function test_dashboard_calculates_credit_and_debit_totals_for_household_and_personal(): void
+    {
+        $family = Family::create(['name' => 'Sharma Parivar']);
+
+        $anita = User::create([
+            'name' => 'Anita',
+            'email' => 'anita.debt@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($anita->id, ['role' => 'owner']);
+        $anitaToken = $anita->createToken('auth_token')->plainTextToken;
+
+        $rakesh = User::create([
+            'name' => 'Rakesh',
+            'email' => 'rakesh.debt@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($rakesh->id, ['role' => 'member']);
+
+        $today = now()->toDateString();
+
+        // Shared lent (partially settled: 15000 - 2500 = 12500)
+        Debt::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'person_name' => 'Verma Family',
+            'type' => 'lent',
+            'amount' => 15000,
+            'settled_amount' => 2500,
+            'date' => $today,
+            'visibility' => 'shared',
+            'status' => 'partially_settled',
+        ]);
+
+        // Shared borrowed (pending: 4000)
+        Debt::create([
+            'family_id' => $family->id,
+            'user_id' => $rakesh->id,
+            'person_name' => 'Gupta Family',
+            'type' => 'borrowed',
+            'amount' => 4000,
+            'settled_amount' => 0,
+            'date' => $today,
+            'visibility' => 'shared',
+            'status' => 'pending',
+        ]);
+
+        // Shared settled debt (must be excluded)
+        Debt::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'person_name' => 'Old Settled',
+            'type' => 'lent',
+            'amount' => 9999,
+            'settled_amount' => 9999,
+            'date' => $today,
+            'visibility' => 'shared',
+            'status' => 'settled',
+        ]);
+
+        // Anita's personal lent & borrowed
+        Debt::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'person_name' => 'Friend A',
+            'type' => 'lent',
+            'amount' => 1200,
+            'settled_amount' => 0,
+            'date' => $today,
+            'visibility' => 'personal',
+            'status' => 'pending',
+        ]);
+
+        // Rakesh's personal debt (must NOT appear in Anita's personal totals)
+        Debt::create([
+            'family_id' => $family->id,
+            'user_id' => $rakesh->id,
+            'person_name' => 'Friend B',
+            'type' => 'borrowed',
+            'amount' => 5000,
+            'settled_amount' => 0,
+            'date' => $today,
+            'visibility' => 'personal',
+            'status' => 'pending',
+        ]);
+
+        $response = $this->withToken($anitaToken)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard');
+
+        $response->assertOk()
+            ->assertJsonPath('data.household.credit_debit.you_will_get', 12500)
+            ->assertJsonPath('data.household.credit_debit.you_will_give', 4000)
+            ->assertJsonMissingPath('data.personal.credit_debit');
     }
 }
