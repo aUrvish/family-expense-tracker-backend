@@ -41,7 +41,7 @@ class DashboardController extends Controller
                 $totalCents = 0;
                 foreach ($txs as $tx) {
                     $c = (int) round(((float) $tx->amount) * 100);
-                    $txDate = Carbon::parse($tx->date);
+                    $txDate = $this->parseDate($tx->date);
                     $totalCents += $currencyService->convert($c, $currency, $txDate);
                 }
 
@@ -116,39 +116,39 @@ class DashboardController extends Controller
             // Helper to format a recent transaction
             $formatRecent = function ($tx) use ($currencyService, $currency): array {
                 $cents = (int) round((float) $tx->amount * 100);
-                $date = Carbon::parse($tx->date ?? now());
+                $date = $tx->date ? $this->parseDate($tx->date) : now();
 
                 return [
                     'id' => $tx->id,
-                    'title' => $tx->note ?: ($tx->category?->name ?? 'Expense'),
+                    'type' => $tx->type,
+                    'title' => $tx->note ?: ($tx->category?->name ?? ucfirst($tx->type)),
                     'note' => $tx->note,
                     'amount' => (float) $tx->amount,
                     'display' => $currencyService->formatWithDisplay($cents, $currency, $date),
                     'date' => $tx->date,
+                    'created_at' => $tx->created_at,
                     'user_name' => $tx->user?->name,
                     'category' => $tx->category,
                 ];
             };
 
-            // 4. Recent transactions
+            // 4. Recent transactions (both expense and income, latest 10)
             $recentHouseholdTransactions = Transaction::where('family_id', $familyId)
                 ->where('visibility', 'shared')
-                ->where('type', 'expense')
                 ->with(['category', 'user'])
                 ->orderByDesc('date')
                 ->orderByDesc('id')
-                ->limit(5)
+                ->limit(10)
                 ->get()
                 ->map($formatRecent);
 
             $recentPersonalTransactions = Transaction::where('family_id', $familyId)
                 ->where('user_id', $user->id)
                 ->where('visibility', 'personal')
-                ->where('type', 'expense')
                 ->with(['category'])
                 ->orderByDesc('date')
                 ->orderByDesc('id')
-                ->limit(5)
+                ->limit(10)
                 ->get()
                 ->map($formatRecent);
 

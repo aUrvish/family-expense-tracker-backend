@@ -450,4 +450,64 @@ class DashboardTest extends TestCase
             ->assertJsonPath('data.household.credit_debit.you_will_give', 4000)
             ->assertJsonMissingPath('data.personal.credit_debit');
     }
+
+    public function test_dashboard_recent_transactions_include_both_expense_and_income_up_to_ten(): void
+    {
+        $family = Family::create(['name' => 'Sharma Parivar']);
+
+        $anita = User::create([
+            'name' => 'Anita',
+            'email' => 'anita.recent@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($anita->id, ['role' => 'owner']);
+        $token = $anita->createToken('auth_token')->plainTextToken;
+
+        $expenseCategory = Category::where('slug', 'groceries')->first();
+        $incomeCategory = Category::create([
+            'name' => 'Salary',
+            'slug' => 'salary-dashboard-test',
+            'type' => 'income',
+            'icon' => 'briefcase',
+            'color' => '#10B981',
+        ]);
+
+        // Create 12 shared transactions (mix of expense and income)
+        for ($i = 1; $i <= 12; $i++) {
+            Transaction::create([
+                'family_id' => $family->id,
+                'user_id' => $anita->id,
+                'category_id' => $i % 2 === 0 ? $incomeCategory->id : $expenseCategory->id,
+                'type' => $i % 2 === 0 ? 'income' : 'expense',
+                'amount' => $i * 100,
+                'date' => now()->subDays(12 - $i)->toDateString(),
+                'visibility' => 'shared',
+                'note' => "Tx {$i}",
+            ]);
+        }
+
+        // Create 1 personal income transaction
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'category_id' => $incomeCategory->id,
+            'type' => 'income',
+            'amount' => 5000,
+            'date' => now()->toDateString(),
+            'visibility' => 'personal',
+            'note' => 'Bonus',
+        ]);
+
+        $response = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard');
+
+        $response->assertOk()
+            ->assertJsonCount(10, 'data.household.recent_transactions')
+            ->assertJsonPath('data.household.recent_transactions.0.type', 'income')
+            ->assertJsonPath('data.household.recent_transactions.0.title', 'Tx 12')
+            ->assertJsonPath('data.household.recent_transactions.1.type', 'expense')
+            ->assertJsonCount(1, 'data.personal.recent_transactions')
+            ->assertJsonPath('data.personal.recent_transactions.0.type', 'income');
+    }
 }

@@ -110,7 +110,7 @@ class TransactionTest extends TestCase
             'category_id' => $category->id,
             'type' => 'expense',
             'amount' => 1500.50,
-            'date' => '2026-11-13',
+            'date' => '2026-11-13 00:00:00',
             'note' => 'Weekly grocery run',
             'payment_method' => 'card',
         ]);
@@ -363,12 +363,11 @@ class TransactionTest extends TestCase
 
         $response->assertStatus(201);
 
-        $this->assertDatabaseHas('transactions', [
-            'family_id' => $family->id,
-            'category_id' => $category->id,
-            'date' => now()->toDateString(),
-            'visibility' => 'shared',
-        ]);
+        $tx = Transaction::findOrFail($response->json('data.id'));
+        $this->assertSame($family->id, $tx->family_id);
+        $this->assertSame($category->id, $tx->category_id);
+        $this->assertSame('shared', $tx->visibility);
+        $this->assertSame(now()->toDateString(), Carbon::createFromTimestamp($tx->date)->toDateString());
     }
 
     public function test_user_can_add_personal_transaction(): void
@@ -1143,5 +1142,54 @@ class TransactionTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['category_id']);
+    }
+
+    public function test_transaction_preserves_exact_time_in_date_and_dashboard_recent_transactions(): void
+    {
+        $family = Family::create(['name' => 'Sharma Parivar']);
+        $user = User::create([
+            'name' => 'Anita',
+            'email' => 'anita.time@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $category = Category::create([
+            'name' => 'Groceries',
+            'slug' => 'groceries-time-test',
+            'icon' => 'cart',
+            'color' => '#10B981',
+        ]);
+        $expectedTimestamp = 1796574000; // 2026-12-06 16:20:00 UTC
+
+        $saveResponse = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/transaction/save', [
+                'type' => 'expense',
+                'amount' => 250,
+                'category_id' => $category->id,
+                'date' => $expectedTimestamp,
+                'note' => 'Evening groceries',
+            ]);
+
+        $saveResponse->assertStatus(201)
+            ->assertJsonPath('data.date', $expectedTimestamp);
+
+        $dashboardResponse = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard?month=12&year=2026');
+
+        $dashboardResponse->assertOk()
+            ->assertJsonPath('data.household.recent_transactions.0.date', $expectedTimestamp)
+            ->assertJsonStructure([
+                'data' => [
+                    'household' => [
+                        'recent_transactions' => [
+                            0 => ['date', 'created_at'],
+                        ],
+                    ],
+                ],
+            ]);
     }
 }
