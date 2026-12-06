@@ -20,6 +20,8 @@ This repository powers the backend API for the "Family Expense Tracker" React Na
 
 ## 🚀 Setup & Local Development
 
+> **Production Deployment:** For setting up a clean, empty production server from scratch (Nginx, Supervisor, Queue Worker, Scheduler, and Laravel Nightwatch), see [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ### 1. Prerequisites
 - PHP 8.3+ (PHP 8.5 supported)
 - Composer 2.x
