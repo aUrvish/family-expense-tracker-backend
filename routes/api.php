@@ -9,6 +9,7 @@ use App\Http\Controllers\FamilyController;
 use App\Http\Controllers\FamilyInvitationController;
 use App\Http\Controllers\RecurringTransactionController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TrashController;
 use App\Http\Middleware\IdentifyFamily;
@@ -91,4 +92,7 @@ Route::middleware(['auth:sanctum', IdentifyFamily::class])->group(function () {
         Route::post('/save', 'save')->name('budgets.save');
         Route::delete('/{id}', 'destroy')->name('budgets.destroy');
     });
+
+    Route::get('/currency', [SettingsController::class, 'currencies'])->name('currencies.index');
+    Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
 });

@@ -1613,6 +1613,73 @@
           }
         }
       ]
+    },
+    {
+      "name": "Settings",
+      "item": [
+        {
+          "name": "Get currencies",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Family-Id",
+                "value": "{{familyId}}",
+                "description": "Family UUID"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/currency",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "currency"
+              ]
+            },
+            "description": "List all active currencies available for selection in settings. Requires authentication and X-Family-Id header."
+          }
+        },
+        {
+          "name": "Update settings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Family-Id",
+                "value": "{{familyId}}",
+                "description": "Family UUID"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings"
+              ]
+            },
+            "description": "Update preferred language (per-user) and/or family currency (family owner only). At least one of currency or language is required.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency\": \"USD\",\n  \"language\": \"en\"\n}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,165 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Currency;
+use App\Models\Family;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class SettingsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected Family $family;
+
+    protected User $owner;
+
+    protected User $member;
+
+    protected string $ownerToken;
+
+    protected string $memberToken;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Currency::create([
+            'code' => 'USD',
+            'name' => 'United States Dollar',
+            'symbol' => '$',
+            'decimal_places' => 2,
+            'is_active' => true,
+        ]);
+
+        Currency::create([
+            'code' => 'EUR',
+            'name' => 'Euro',
+            'symbol' => '€',
+            'decimal_places' => 2,
+            'is_active' => true,
+        ]);
+
+        Currency::create([
+            'code' => 'XXX',
+            'name' => 'Inactive Currency',
+            'symbol' => 'X',
+            'decimal_places' => 2,
+            'is_active' => false,
+        ]);
+
+        $this->family = Family::create([
+            'name' => 'Test Family',
+            'currency' => 'USD',
+        ]);
+
+        $this->owner = User::create([
+            'name' => 'Owner User',
+            'email' => 'owner@example.com',
+            'password' => 'secret123',
+        ]);
+        $this->family->users()->attach($this->owner->id, ['role' => 'owner']);
+        $this->ownerToken = $this->owner->createToken('auth_token')->plainTextToken;
+
+        $this->member = User::create([
+            'name' => 'Member User',
+            'email' => 'member@example.com',
+            'password' => 'secret123',
+        ]);
+        $this->family->users()->attach($this->member->id, ['role' => 'member']);
+        $this->memberToken = $this->member->createToken('auth_token')->plainTextToken;
+    }
+
+    public function test_currency_list_requires_authentication_and_family_header(): void
+    {
+        $this->getJson('/api/currency')->assertStatus(401);
+
+        $this->withToken($this->ownerToken)
+            ->getJson('/api/currency')
+            ->assertStatus(400);
+    }
+
+    public function test_currency_list_returns_only_active_currencies(): void
+    {
+        $response = $this->withToken($this->ownerToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->getJson('/api/currency');
+
+        $response->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonCount(2, 'data.currencies')
+            ->assertJsonPath('data.currencies.0.code', 'EUR')
+            ->assertJsonPath('data.currencies.1.code', 'USD');
+    }
+
+    public function test_owner_can_update_family_currency_and_own_language(): void
+    {
+        $response = $this->withToken($this->ownerToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'currency' => 'eur',
+                'language' => 'hi',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.currency', 'EUR')
+            ->assertJsonPath('data.language', 'hi');
+
+        $this->assertSame('EUR', $this->family->fresh()->currency);
+        $this->assertSame('hi', $this->owner->fresh()->language);
+        $this->assertSame('en', $this->member->fresh()->language);
+    }
+
+    public function test_member_can_update_own_language_without_changing_currency(): void
+    {
+        $response = $this->withToken($this->memberToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'language' => 'gu',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.currency', 'USD')
+            ->assertJsonPath('data.language', 'gu');
+
+        $this->assertSame('gu', $this->member->fresh()->language);
+        $this->assertSame('en', $this->owner->fresh()->language);
+    }
+
+    public function test_member_cannot_update_family_currency(): void
+    {
+        $response = $this->withToken($this->memberToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'currency' => 'EUR',
+                'language' => 'gu',
+            ]);
+
+        $response->assertStatus(403)
+            ->assertJsonPath('status', false);
+
+        $this->assertSame('USD', $this->family->fresh()->currency);
+        $this->assertSame('en', $this->member->fresh()->language);
+    }
+
+    public function test_settings_update_validates_currency_and_required_fields(): void
+    {
+        $this->withToken($this->ownerToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [])
+            ->assertStatus(422)
+            ->assertJsonPath('status', false);
+
+        $this->withToken($this->ownerToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'currency' => 'XXX',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('status', false);
+    }
+}
