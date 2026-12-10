@@ -64,7 +64,7 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $data = $validator->validated();
@@ -74,8 +74,8 @@ class AuthController extends Controller
 
                 if (User::where('email', $data['email'])->exists()) {
                     $message = $hasInviteCode
-                        ? 'An account with this email already exists. Please log in to join another family.'
-                        : 'An account with this email already exists. Please log in.';
+                        ? __('An account with this email already exists. Please log in to join another family.')
+                        : __('An account with this email already exists. Please log in.');
 
                     throw ValidationException::withMessages([
                         'email' => [$message],
@@ -90,7 +90,7 @@ class AuthController extends Controller
 
                     if (! $invitation || ! $invitation->isValid()) {
                         throw ValidationException::withMessages([
-                            'invite_code' => ['The provided invitation code is invalid or expired.'],
+                            'invite_code' => [__('The provided invitation code is invalid or expired.')],
                         ]);
                     }
 
@@ -119,7 +119,7 @@ class AuthController extends Controller
                 'access_token' => $user->createToken('auth_token')->plainTextToken,
                 'user' => $user,
                 'families' => $user->families,
-            ], 'User registered successfully.', 201);
+            ], __('User registered successfully.'), 201);
         } catch (Throwable $e) {
             return $this->handleException($e, 'Register failed');
         }
@@ -147,21 +147,21 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $data = $validator->validated();
             $user = User::where('email', $data['email'])->first();
 
             if (! $user || ! Hash::check($data['password'], $user->password)) {
-                return $this->errorResponse('Invalid credentials.', 401);
+                return $this->errorResponse(__('Invalid credentials.'), 401);
             }
 
             return $this->successResponse([
                 'access_token' => $user->createToken('auth_token')->plainTextToken,
                 'user' => $user,
                 'families' => $user->families,
-            ], 'Login successful.');
+            ], __('Login successful.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Login failed');
         }
@@ -191,7 +191,7 @@ class AuthController extends Controller
 
             return $this->successResponse([
                 'user' => $user,
-            ], 'User profile fetched successfully.');
+            ], __('User profile fetched successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch profile failed');
         }
@@ -235,7 +235,7 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $updates = $validator->validated();
@@ -263,7 +263,7 @@ class AuthController extends Controller
 
             return $this->successResponse([
                 'user' => $updatedUser,
-            ], 'Profile updated successfully.');
+            ], __('Profile updated successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Update profile failed');
         }
@@ -282,7 +282,7 @@ class AuthController extends Controller
         try {
             $request->user()->currentAccessToken()?->delete();
 
-            return $this->successResponse(null, 'Logged out successfully.');
+            return $this->successResponse(null, __('Logged out successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Logout failed');
         }
@@ -305,11 +305,11 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $email = strtolower(trim($validator->validated()['email']));
-            $genericMessage = 'If an account with that email exists, a password reset code has been sent.';
+            $genericMessage = __('If an account with that email exists, a password reset code has been sent.');
 
             $userExists = User::where('email', $email)->exists();
 
@@ -354,7 +354,7 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $data = $validator->validated();
@@ -363,20 +363,20 @@ class AuthController extends Controller
             $record = DB::table('password_reset_tokens')->where('email', $email)->first();
 
             if (! $record) {
-                return $this->errorResponse('Invalid or expired password reset code.', 400);
+                return $this->errorResponse(__('Invalid or expired password reset code.'), 400);
             }
 
             $expires = (int) config('auth.passwords.users.expire', 15);
             if (Carbon::parse($record->created_at)->addMinutes($expires)->isPast()) {
                 DB::table('password_reset_tokens')->where('email', $email)->delete();
 
-                return $this->errorResponse('Invalid or expired password reset code.', 400);
+                return $this->errorResponse(__('Invalid or expired password reset code.'), 400);
             }
 
             if ((int) ($record->attempts ?? 0) >= 5) {
                 DB::table('password_reset_tokens')->where('email', $email)->delete();
 
-                return $this->errorResponse('Too many failed attempts. Please request a new password reset code.', 429);
+                return $this->errorResponse(__('Too many failed attempts. Please request a new password reset code.'), 429);
             }
 
             if (! Hash::check($data['code'], $record->token)) {
@@ -384,7 +384,7 @@ class AuthController extends Controller
                     ->where('email', $email)
                     ->increment('attempts');
 
-                return $this->errorResponse('Invalid or expired password reset code.', 400);
+                return $this->errorResponse(__('Invalid or expired password reset code.'), 400);
             }
 
             $user = User::where('email', $email)->first();
@@ -392,7 +392,7 @@ class AuthController extends Controller
             if (! $user) {
                 DB::table('password_reset_tokens')->where('email', $email)->delete();
 
-                return $this->errorResponse('Invalid or expired password reset code.', 400);
+                return $this->errorResponse(__('Invalid or expired password reset code.'), 400);
             }
 
             DB::transaction(function () use ($user, $data, $email) {
@@ -408,7 +408,7 @@ class AuthController extends Controller
                 DB::table('password_reset_tokens')->where('email', $email)->delete();
             });
 
-            return $this->successResponse(null, 'Password has been reset successfully.');
+            return $this->successResponse(null, __('Password has been reset successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Reset password failed');
         }
@@ -426,15 +426,15 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $data = $validator->validated();
             $currentUser = $request->user();
 
             if (! Hash::check($data['current_password'], $currentUser->password)) {
-                return $this->errorResponse('Validation failed.', 422, [
-                    'current_password' => ['The current password is incorrect.'],
+                return $this->errorResponse(__('Validation failed.'), 422, [
+                    'current_password' => [__('The current password is incorrect.')],
                 ]);
             }
 
@@ -449,7 +449,7 @@ class AuthController extends Controller
                 }
             });
 
-            return $this->successResponse(null, 'Password changed successfully. Other active sessions have been revoked.');
+            return $this->successResponse(null, __('Password changed successfully. Other active sessions have been revoked.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Change password failed');
         }

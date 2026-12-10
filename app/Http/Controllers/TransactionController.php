@@ -21,7 +21,7 @@ class TransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -79,7 +79,7 @@ class TransactionController extends Controller
             $transactions = $query->paginate($request->integer('per_page', 15));
             $transactions->through(fn ($tx) => $this->formatTransaction($tx));
 
-            return $this->successResponse($transactions, 'Transactions retrieved successfully.');
+            return $this->successResponse($transactions, __('Transactions retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch transactions failed');
         }
@@ -94,7 +94,7 @@ class TransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $validator = Validator::make($request->all(), [
@@ -122,7 +122,7 @@ class TransactionController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $validated = $validator->validated();
@@ -143,11 +143,11 @@ class TransactionController extends Controller
                 $transaction = Transaction::where('family_id', $familyId)->find($validated['id']);
 
                 if (! $transaction) {
-                    return $this->errorResponse('Transaction not found.', 404);
+                    return $this->errorResponse(__('Transaction not found.'), 404);
                 }
 
                 if ($transaction->visibility === 'personal' && $transaction->user_id !== $user->id) {
-                    return $this->errorResponse('Transaction not found.', 404);
+                    return $this->errorResponse(__('Transaction not found.'), 404);
                 }
 
                 $transaction->update([
@@ -162,7 +162,7 @@ class TransactionController extends Controller
 
                 return $this->successResponse(
                     $this->formatTransaction($transaction->fresh()->load(['category', 'user'])),
-                    ucfirst($validated['type']).' updated successfully.',
+                    $validated['type'] === 'income' ? __('Income updated successfully.') : __('Expense updated successfully.'),
                     200
                 );
             }
@@ -182,7 +182,7 @@ class TransactionController extends Controller
 
             return $this->successResponse(
                 $this->formatTransaction($transaction->load(['category', 'user'])),
-                ucfirst($validated['type']).' added successfully.',
+                $validated['type'] === 'income' ? __('Income added successfully.') : __('Expense added successfully.'),
                 201
             );
         } catch (Throwable $e) {
@@ -199,7 +199,7 @@ class TransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -210,10 +210,10 @@ class TransactionController extends Controller
                 ->find($id);
 
             if (! $transaction) {
-                return $this->errorResponse('Transaction not found.', 404);
+                return $this->errorResponse(__('Transaction not found.'), 404);
             }
 
-            return $this->successResponse($this->formatTransaction($transaction), 'Transaction retrieved successfully.');
+            return $this->successResponse($this->formatTransaction($transaction), __('Transaction retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Show transaction failed');
         }
@@ -228,7 +228,7 @@ class TransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -236,18 +236,18 @@ class TransactionController extends Controller
             $transaction = Transaction::where('family_id', $familyId)->find($id);
 
             if (! $transaction) {
-                return $this->errorResponse('Transaction not found.', 404);
+                return $this->errorResponse(__('Transaction not found.'), 404);
             }
 
             // Personal transactions can only be deleted by their creator
             if ($transaction->visibility === 'personal' && $transaction->user_id !== $user->id) {
-                return $this->errorResponse('Transaction not found.', 404);
+                return $this->errorResponse(__('Transaction not found.'), 404);
             }
 
-            $type = ucfirst($transaction->type);
+            $type = $transaction->type;
             $transaction->delete();
 
-            return $this->successResponse(null, $type.' deleted successfully.');
+            return $this->successResponse(null, $type === 'income' ? __('Income deleted successfully.') : __('Expense deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete transaction failed');
         }
@@ -262,7 +262,7 @@ class TransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -270,17 +270,17 @@ class TransactionController extends Controller
             $transaction = Transaction::onlyTrashed()->where('family_id', $familyId)->find($id);
 
             if (! $transaction) {
-                return $this->errorResponse('Transaction not found.', 404);
+                return $this->errorResponse(__('Transaction not found.'), 404);
             }
 
             // Personal transactions can only be restored by their creator
             if ($transaction->visibility === 'personal' && $transaction->user_id !== $user->id) {
-                return $this->errorResponse('Transaction not found.', 404);
+                return $this->errorResponse(__('Transaction not found.'), 404);
             }
 
             $transaction->restore();
 
-            return $this->successResponse(null, ucfirst($transaction->type).' restored successfully.');
+            return $this->successResponse(null, $transaction->type === 'income' ? __('Income restored successfully.') : __('Expense restored successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Restore transaction failed');
         }

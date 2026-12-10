@@ -25,7 +25,7 @@ class TrashController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -123,7 +123,7 @@ class TrashController extends Controller
                 'debts' => $debts,
                 'categories' => $categories,
                 'recurring_transactions' => $recurring,
-            ], 'Trash items retrieved successfully.');
+            ], __('Trash items retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch trash failed');
         }
@@ -138,7 +138,7 @@ class TrashController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -199,7 +199,7 @@ class TrashController extends Controller
                 }
             });
 
-            return $this->successResponse(null, 'Trash permanently emptied successfully.');
+            return $this->successResponse(null, __('Trash permanently emptied successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Empty trash failed');
         }

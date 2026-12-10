@@ -25,7 +25,7 @@ class RecurringTransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -59,7 +59,7 @@ class RecurringTransactionController extends Controller
             $recurring = $query->paginate($request->integer('per_page', 15));
             $recurring->through(fn (RecurringTransaction $item) => $this->formatRecurring($item));
 
-            return $this->successResponse($recurring, 'Recurring transactions retrieved successfully.');
+            return $this->successResponse($recurring, __('Recurring transactions retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch recurring transactions failed');
         }
@@ -74,7 +74,7 @@ class RecurringTransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $validator = Validator::make($request->all(), [
@@ -103,7 +103,7 @@ class RecurringTransactionController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation error.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation error.'), 422, $validator->errors());
             }
 
             $validated = $validator->validated();
@@ -117,11 +117,11 @@ class RecurringTransactionController extends Controller
                 $recurring = RecurringTransaction::where('family_id', $familyId)->find($validated['id']);
 
                 if (! $recurring) {
-                    return $this->errorResponse('Recurring transaction not found.', 404);
+                    return $this->errorResponse(__('Recurring transaction not found.'), 404);
                 }
 
                 if ($recurring->visibility === 'personal' && $recurring->user_id !== $user->id) {
-                    return $this->errorResponse('Recurring transaction not found.', 404);
+                    return $this->errorResponse(__('Recurring transaction not found.'), 404);
                 }
 
                 $effectiveCategoryId = $validated['category_id'] ?? $recurring->category_id;
@@ -129,8 +129,8 @@ class RecurringTransactionController extends Controller
                 $category = Category::find($effectiveCategoryId);
 
                 if (! $category || $category->type !== $effectiveType) {
-                    return $this->errorResponse('Validation error.', 422, [
-                        'category_id' => ['The selected category type does not match the recurring transaction type.'],
+                    return $this->errorResponse(__('Validation error.'), 422, [
+                        'category_id' => [__('The selected category type does not match the recurring transaction type.')],
                     ]);
                 }
 
@@ -193,7 +193,7 @@ class RecurringTransactionController extends Controller
 
                 return $this->successResponse(
                     $this->formatRecurring($recurring->fresh(['category', 'user'])),
-                    'Recurring transaction updated successfully.',
+                    __('Recurring transaction updated successfully.'),
                     200
                 );
             }
@@ -202,8 +202,8 @@ class RecurringTransactionController extends Controller
             $category = Category::find($validated['category_id']);
 
             if (! $category || $category->type !== $validated['type']) {
-                return $this->errorResponse('Validation error.', 422, [
-                    'category_id' => ['The selected category type does not match the recurring transaction type.'],
+                return $this->errorResponse(__('Validation error.'), 422, [
+                    'category_id' => [__('The selected category type does not match the recurring transaction type.')],
                 ]);
             }
 
@@ -259,7 +259,7 @@ class RecurringTransactionController extends Controller
 
             return $this->successResponse(
                 $this->formatRecurring($recurring->fresh(['category', 'user'])),
-                'Recurring transaction created successfully.',
+                __('Recurring transaction created successfully.'),
                 201
             );
         } catch (Throwable $e) {
@@ -276,7 +276,7 @@ class RecurringTransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -287,12 +287,12 @@ class RecurringTransactionController extends Controller
                 ->find($id);
 
             if (! $recurring) {
-                return $this->errorResponse('Recurring transaction not found.', 404);
+                return $this->errorResponse(__('Recurring transaction not found.'), 404);
             }
 
             return $this->successResponse(
                 $this->formatRecurring($recurring),
-                'Recurring transaction retrieved successfully.'
+                __('Recurring transaction retrieved successfully.')
             );
         } catch (Throwable $e) {
             return $this->handleException($e, 'Show recurring transaction failed');
@@ -308,7 +308,7 @@ class RecurringTransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -316,16 +316,16 @@ class RecurringTransactionController extends Controller
             $recurring = RecurringTransaction::where('family_id', $familyId)->find($id);
 
             if (! $recurring) {
-                return $this->errorResponse('Recurring transaction not found.', 404);
+                return $this->errorResponse(__('Recurring transaction not found.'), 404);
             }
 
             if ($recurring->visibility === 'personal' && $recurring->user_id !== $user->id) {
-                return $this->errorResponse('Recurring transaction not found.', 404);
+                return $this->errorResponse(__('Recurring transaction not found.'), 404);
             }
 
             $recurring->delete();
 
-            return $this->successResponse(null, 'Recurring transaction deleted successfully.');
+            return $this->successResponse(null, __('Recurring transaction deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete recurring transaction failed');
         }
@@ -340,7 +340,7 @@ class RecurringTransactionController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -348,16 +348,16 @@ class RecurringTransactionController extends Controller
             $recurring = RecurringTransaction::onlyTrashed()->where('family_id', $familyId)->find($id);
 
             if (! $recurring) {
-                return $this->errorResponse('Recurring transaction not found.', 404);
+                return $this->errorResponse(__('Recurring transaction not found.'), 404);
             }
 
             if ($recurring->visibility === 'personal' && $recurring->user_id !== $user->id) {
-                return $this->errorResponse('Recurring transaction not found.', 404);
+                return $this->errorResponse(__('Recurring transaction not found.'), 404);
             }
 
             $recurring->restore();
 
-            return $this->successResponse(null, 'Recurring transaction restored successfully.');
+            return $this->successResponse(null, __('Recurring transaction restored successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Restore recurring transaction failed');
         }

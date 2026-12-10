@@ -26,7 +26,7 @@ class FamilyController extends Controller
 
             return $this->successResponse([
                 'families' => $families,
-            ], 'Families retrieved successfully.');
+            ], __('Families retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch families failed');
         }
@@ -44,7 +44,7 @@ class FamilyController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $data = $validator->validated();
@@ -58,7 +58,7 @@ class FamilyController extends Controller
 
                     if (! $invitation || ! $invitation->isValid()) {
                         throw ValidationException::withMessages([
-                            'invite_code' => ['The provided invitation code is invalid or expired.'],
+                            'invite_code' => [__('The provided invitation code is invalid or expired.')],
                         ]);
                     }
 
@@ -66,7 +66,7 @@ class FamilyController extends Controller
 
                     if ($family->users()->where('users.id', $user->id)->exists()) {
                         throw ValidationException::withMessages([
-                            'invite_code' => ['You are already a member of this family.'],
+                            'invite_code' => [__('You are already a member of this family.')],
                         ]);
                     }
 
@@ -82,7 +82,7 @@ class FamilyController extends Controller
                         'currency' => $family->effectiveCurrency(),
                         'role' => 'member',
                     ],
-                ], 'Joined family successfully.');
+                ], __('Joined family successfully.'));
             }
 
             $family = DB::transaction(function () use ($data, $user) {
@@ -102,7 +102,7 @@ class FamilyController extends Controller
                     'currency' => $family->effectiveCurrency(),
                     'role' => 'owner',
                 ],
-            ], 'Family created successfully.', 201);
+            ], __('Family created successfully.'), 201);
         } catch (Throwable $e) {
             return $this->handleException($e, 'Save family membership failed');
         }
@@ -117,7 +117,7 @@ class FamilyController extends Controller
             $family = tenant();
 
             if (! $family) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $members = $family->users()
@@ -133,7 +133,7 @@ class FamilyController extends Controller
                     ];
                 });
 
-            return $this->successResponse($members, 'Family members retrieved successfully.');
+            return $this->successResponse($members, __('Family members retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch family members failed');
         }
@@ -148,13 +148,13 @@ class FamilyController extends Controller
             $family = tenant();
 
             if (! $family) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $member = $family->users()->where('users.id', $id)->first();
 
             if (! $member) {
-                return $this->errorResponse('Family member not found.', 404);
+                return $this->errorResponse(__('Family member not found.'), 404);
             }
 
             $data = [
@@ -165,7 +165,7 @@ class FamilyController extends Controller
                 'joined_at' => $member->pivot?->created_at?->timestamp ?? $member->created_at,
             ];
 
-            return $this->successResponse($data, 'Family member profile retrieved successfully.');
+            return $this->successResponse($data, __('Family member profile retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch family member profile failed');
         }

@@ -19,11 +19,11 @@ class FamilyInvitationController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             if (! $request->user()->isOwner()) {
-                return $this->errorResponse('Only family owners can manage invitations.', 403);
+                return $this->errorResponse(__('Only family owners can manage invitations.'), 403);
             }
 
             $code = 'inv_'.bin2hex(random_bytes(16));
@@ -34,7 +34,7 @@ class FamilyInvitationController extends Controller
                 'code' => $code,
             ]);
 
-            return $this->successResponse($invitation, 'Invitation created successfully.', 201);
+            return $this->successResponse($invitation, __('Invitation created successfully.'), 201);
         } catch (Throwable $e) {
             return $this->handleException($e, 'Create invitation failed');
         }

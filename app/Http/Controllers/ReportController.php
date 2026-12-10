@@ -21,7 +21,7 @@ class ReportController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -133,7 +133,7 @@ class ReportController extends Controller
                 'comparison' => $comparison,
                 'weekly_breakdown' => $weeklyBreakdown,
                 'by_category' => $byCategory,
-            ], 'Report retrieved successfully.');
+            ], __('Report retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch report failed');
         }
@@ -148,7 +148,7 @@ class ReportController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();

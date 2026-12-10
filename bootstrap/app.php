@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\IdentifyFamily;
+use App\Http\Middleware\SetLocale;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -15,8 +16,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->appendToGroup('api', SetLocale::class);
         $middleware->priority([
             Authenticate::class,
+            SetLocale::class,
             IdentifyFamily::class,
         ]);
     })

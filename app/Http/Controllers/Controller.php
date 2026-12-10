@@ -84,30 +84,30 @@ abstract class Controller
     protected function handleException(Throwable $e, string $logMessage = 'Operation failed'): JsonResponse
     {
         if ($e instanceof ValidationException) {
-            return $this->errorResponse('Validation failed.', 422, $e->errors());
+            return $this->errorResponse(__('Validation failed.'), 422, $e->errors());
         }
 
         if ($e instanceof AuthenticationException) {
-            return $this->errorResponse('Unauthenticated.', 401);
+            return $this->errorResponse(__('Unauthenticated.'), 401);
         }
 
         if ($e instanceof AuthorizationException || $e instanceof AccessDeniedHttpException) {
             $headers = $e instanceof HttpExceptionInterface ? $e->getHeaders() : [];
 
-            return $this->errorResponse('This action is unauthorized.', 403, null, $headers);
+            return $this->errorResponse(__('This action is unauthorized.'), 403, null, $headers);
         }
 
         if ($e instanceof ModelNotFoundException || $e instanceof NotFoundHttpException) {
             $headers = $e instanceof HttpExceptionInterface ? $e->getHeaders() : [];
 
-            return $this->errorResponse('Resource not found.', 404, null, $headers);
+            return $this->errorResponse(__('Resource not found.'), 404, null, $headers);
         }
 
         if ($e instanceof HttpExceptionInterface && $e->getStatusCode() < 500) {
             $status = $e->getStatusCode();
 
             return $this->errorResponse(
-                Response::$statusTexts[$status] ?? 'HTTP Error',
+                __(Response::$statusTexts[$status] ?? 'HTTP Error'),
                 $status,
                 null,
                 $e->getHeaders()
@@ -123,7 +123,7 @@ abstract class Controller
             'line' => $e->getLine(),
         ]);
 
-        return $this->errorResponse('Internal Server Error', $status, null, $headers);
+        return $this->errorResponse(__('Internal Server Error'), $status, null, $headers);
     }
 
     /**

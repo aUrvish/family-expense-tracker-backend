@@ -93,6 +93,9 @@ Route::middleware(['auth:sanctum', IdentifyFamily::class])->group(function () {
         Route::delete('/{id}', 'destroy')->name('budgets.destroy');
     });
 
-    Route::get('/currency', [SettingsController::class, 'currencies'])->name('currencies.index');
-    Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
+    Route::controller(SettingsController::class)->group(function () {
+        Route::get('/locale', 'locales')->name('locales.index');
+        Route::get('/currency', 'currencies')->name('currencies.index');
+        Route::post('/settings', 'update')->name('settings.update');
+    });
 });

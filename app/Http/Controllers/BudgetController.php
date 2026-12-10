@@ -23,7 +23,7 @@ class BudgetController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $month = $request->integer('month', now()->month);
@@ -129,7 +129,7 @@ class BudgetController extends Controller
                 'by_category' => $categories,
             ];
 
-            return $this->successResponse($data, 'Budgets retrieved successfully.');
+            return $this->successResponse($data, __('Budgets retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch budgets failed');
         }
@@ -144,7 +144,7 @@ class BudgetController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $validator = Validator::make($request->all(), [
@@ -164,7 +164,7 @@ class BudgetController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $validated = $validator->validated();
@@ -179,7 +179,7 @@ class BudgetController extends Controller
                 $budget = Budget::where('family_id', $familyId)->find($validated['id']);
 
                 if (! $budget) {
-                    return $this->errorResponse('Budget record not found.', 404);
+                    return $this->errorResponse(__('Budget record not found.'), 404);
                 }
 
                 $budget->update([
@@ -192,7 +192,7 @@ class BudgetController extends Controller
 
                 return $this->successResponse(
                     $budgetData,
-                    'Budget updated successfully.',
+                    __('Budget updated successfully.'),
                     200
                 );
             }
@@ -212,7 +212,7 @@ class BudgetController extends Controller
 
             return $this->successResponse(
                 $budgetData,
-                'Budget saved successfully.',
+                __('Budget saved successfully.'),
                 201
             );
         } catch (Throwable $e) {
@@ -229,18 +229,18 @@ class BudgetController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $budget = Budget::where('family_id', $familyId)->find($id);
 
             if (! $budget) {
-                return $this->errorResponse('Budget record not found.', 404);
+                return $this->errorResponse(__('Budget record not found.'), 404);
             }
 
             $budget->delete();
 
-            return $this->successResponse(null, 'Budget deleted successfully.');
+            return $this->successResponse(null, __('Budget deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete budget failed');
         }

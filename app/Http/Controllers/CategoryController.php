@@ -26,7 +26,7 @@ class CategoryController extends Controller
                 ]);
 
                 if ($validator->fails()) {
-                    return $this->errorResponse('Validation error.', 422, $validator->errors());
+                    return $this->errorResponse(__('Validation error.'), 422, $validator->errors());
                 }
             }
 
@@ -53,7 +53,7 @@ class CategoryController extends Controller
                 return $data;
             });
 
-            return $this->successResponse($categories, 'Categories fetched successfully.');
+            return $this->successResponse($categories, __('Categories fetched successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch categories failed');
         }
@@ -68,7 +68,7 @@ class CategoryController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $validator = Validator::make($request->all(), [
@@ -80,7 +80,7 @@ class CategoryController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation error.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation error.'), 422, $validator->errors());
             }
 
             $validated = $validator->validated();
@@ -92,15 +92,15 @@ class CategoryController extends Controller
                 $category = Category::find($categoryId);
 
                 if (! $category) {
-                    return $this->errorResponse('Category not found.', 404);
+                    return $this->errorResponse(__('Category not found.'), 404);
                 }
 
                 if ($category->isSystem()) {
-                    return $this->errorResponse('System categories cannot be modified.', 403);
+                    return $this->errorResponse(__('System categories cannot be modified.'), 403);
                 }
 
                 if ($category->family_id !== $familyId) {
-                    return $this->errorResponse('Category not found.', 404);
+                    return $this->errorResponse(__('Category not found.'), 404);
                 }
 
                 $newType = $validated['type'] ?? $category->type;
@@ -111,9 +111,9 @@ class CategoryController extends Controller
 
                     if ($inUse) {
                         return $this->errorResponse(
-                            'Cannot change category type because it is currently used by existing transactions or budgets.',
+                            __('Cannot change category type because it is currently used by existing transactions or budgets.'),
                             422,
-                            ['type' => ['Cannot change category type because it is currently used by existing transactions or budgets.']]
+                            ['type' => [__('Cannot change category type because it is currently used by existing transactions or budgets.')]]
                         );
                     }
                 }
@@ -128,8 +128,8 @@ class CategoryController extends Controller
                     ->exists();
 
                 if ($duplicate) {
-                    return $this->errorResponse('A category with this name already exists.', 422, [
-                        'name' => ['A category with this name already exists.'],
+                    return $this->errorResponse(__('A category with this name already exists.'), 422, [
+                        'name' => [__('A category with this name already exists.')],
                     ]);
                 }
 
@@ -153,7 +153,7 @@ class CategoryController extends Controller
                 $data = $category->fresh()->toArray();
                 $data['is_system'] = false;
 
-                return $this->successResponse($data, 'Custom category updated successfully.', 200);
+                return $this->successResponse($data, __('Custom category updated successfully.'), 200);
             }
 
             // Create new custom category
@@ -167,8 +167,8 @@ class CategoryController extends Controller
                 ->exists();
 
             if ($duplicate) {
-                return $this->errorResponse('A category with this name already exists.', 422, [
-                    'name' => ['A category with this name already exists.'],
+                return $this->errorResponse(__('A category with this name already exists.'), 422, [
+                    'name' => [__('A category with this name already exists.')],
                 ]);
             }
 
@@ -192,7 +192,7 @@ class CategoryController extends Controller
             $data = $category->toArray();
             $data['is_system'] = false;
 
-            return $this->successResponse($data, 'Custom category created successfully.', 201);
+            return $this->successResponse($data, __('Custom category created successfully.'), 201);
         } catch (Throwable $e) {
             return $this->handleException($e, 'Save category failed');
         }
@@ -214,13 +214,13 @@ class CategoryController extends Controller
             })->find($id);
 
             if (! $category) {
-                return $this->errorResponse('Category not found.', 404);
+                return $this->errorResponse(__('Category not found.'), 404);
             }
 
             $data = $category->toArray();
             $data['is_system'] = $category->isSystem();
 
-            return $this->successResponse($data, 'Category retrieved successfully.');
+            return $this->successResponse($data, __('Category retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Show category failed');
         }
@@ -235,21 +235,21 @@ class CategoryController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $category = Category::find($id);
 
             if (! $category) {
-                return $this->errorResponse('Category not found.', 404);
+                return $this->errorResponse(__('Category not found.'), 404);
             }
 
             if ($category->isSystem()) {
-                return $this->errorResponse('System categories cannot be deleted.', 403);
+                return $this->errorResponse(__('System categories cannot be deleted.'), 403);
             }
 
             if ($category->family_id !== $familyId) {
-                return $this->errorResponse('Category not found.', 404);
+                return $this->errorResponse(__('Category not found.'), 404);
             }
 
             // Check if active transactions or budgets are using this category
@@ -258,14 +258,14 @@ class CategoryController extends Controller
 
             if ($inUse) {
                 return $this->errorResponse(
-                    'Cannot delete category because it is currently used by existing transactions or budgets.',
+                    __('Cannot delete category because it is currently used by existing transactions or budgets.'),
                     422
                 );
             }
 
             $category->delete();
 
-            return $this->successResponse(null, 'Category deleted successfully.');
+            return $this->successResponse(null, __('Category deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete category failed');
         }
@@ -280,7 +280,7 @@ class CategoryController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $category = Category::onlyTrashed()
@@ -288,7 +288,7 @@ class CategoryController extends Controller
                 ->find($id);
 
             if (! $category) {
-                return $this->errorResponse('Trashed category not found.', 404);
+                return $this->errorResponse(__('Trashed category not found.'), 404);
             }
 
             // Conflict check: prevent restoring if an active category with the same name (in same type) or slug already exists
@@ -303,12 +303,12 @@ class CategoryController extends Controller
                 ->exists();
 
             if ($conflict) {
-                return $this->errorResponse('Cannot restore category: an active category with this name already exists.', 422);
+                return $this->errorResponse(__('Cannot restore category: an active category with this name already exists.'), 422);
             }
 
             $category->restore();
 
-            return $this->successResponse(null, 'Category restored successfully.');
+            return $this->successResponse(null, __('Category restored successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Restore category failed');
         }

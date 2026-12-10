@@ -19,14 +19,14 @@ class IdentifyFamily
         $familyId = $request->header('X-Family-Id');
 
         if (! $familyId || ! Str::isUuid($familyId)) {
-            abort(400, 'Family ID is required.');
+            abort(400, __('Family ID is required.'));
         }
 
         $user = $request->user();
         $family = $user?->families()->where('families.id', $familyId)->first();
 
         if (! $family) {
-            abort(403, 'You are not a member of this family.');
+            abort(403, __('You are not a member of this family.'));
         }
 
         tenancy()->initialize($family);

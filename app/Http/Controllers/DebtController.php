@@ -25,7 +25,7 @@ class DebtController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -78,7 +78,7 @@ class DebtController extends Controller
             $debts = $query->paginate($request->integer('per_page', 15));
             $debts->through(fn ($debt) => $this->formatDebt($debt));
 
-            return $this->successResponse($debts, 'Debts retrieved successfully.');
+            return $this->successResponse($debts, __('Debts retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch debts failed');
         }
@@ -93,7 +93,7 @@ class DebtController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $validator = Validator::make($request->all(), [
@@ -119,7 +119,7 @@ class DebtController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $validated = $validator->validated();
@@ -130,7 +130,7 @@ class DebtController extends Controller
                 $debt = Debt::where('family_id', $familyId)->find($validated['id']);
 
                 if (! $debt || ($debt->visibility === 'personal' && $debt->user_id !== $user->id)) {
-                    return $this->errorResponse('Debt record not found.', 404);
+                    return $this->errorResponse(__('Debt record not found.'), 404);
                 }
             } else {
                 $debt = new Debt([
@@ -223,7 +223,9 @@ class DebtController extends Controller
                     'settlement_transaction_id' => $settlementTxId,
                 ])->save();
 
-                $message = ucfirst($type).' record '.($isNew ? 'added' : 'updated').' successfully.';
+                $message = $type === 'lent'
+                    ? ($isNew ? __('Lent record added successfully.') : __('Lent record updated successfully.'))
+                    : ($isNew ? __('Borrowed record added successfully.') : __('Borrowed record updated successfully.'));
                 $statusCode = $isNew ? 201 : 200;
 
                 return $this->successResponse(
@@ -246,7 +248,7 @@ class DebtController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -257,10 +259,10 @@ class DebtController extends Controller
                 ->find($id);
 
             if (! $debt) {
-                return $this->errorResponse('Debt record not found.', 404);
+                return $this->errorResponse(__('Debt record not found.'), 404);
             }
 
-            return $this->successResponse($this->formatDebt($debt), 'Debt record retrieved successfully.');
+            return $this->successResponse($this->formatDebt($debt), __('Debt record retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Show debt failed');
         }
@@ -275,7 +277,7 @@ class DebtController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -287,7 +289,7 @@ class DebtController extends Controller
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation error.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation error.'), 422, $validator->errors());
             }
 
             $currency = tenant('currency') ?: config('app.base_currency', 'USD');
@@ -300,17 +302,17 @@ class DebtController extends Controller
                 $debt = Debt::where('family_id', $familyId)->lockForUpdate()->find($id);
 
                 if (! $debt) {
-                    return $this->errorResponse('Debt record not found.', 404);
+                    return $this->errorResponse(__('Debt record not found.'), 404);
                 }
 
                 if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
-                    return $this->errorResponse('Debt record not found.', 404);
+                    return $this->errorResponse(__('Debt record not found.'), 404);
                 }
 
                 if ($debt->status === 'settled') {
                     return $this->successResponse(
                         $this->formatDebt($debt->load(['user', 'transaction', 'settlementTransaction', 'settlements.transaction'])),
-                        'Debt record is already settled.'
+                        __('Debt record is already settled.')
                     );
                 }
 
@@ -321,7 +323,7 @@ class DebtController extends Controller
                 $remainingAmount = round($remainingCents / 100, 2);
 
                 if ($remainingCents <= 0) {
-                    return $this->errorResponse('This debt is already settled.', 422);
+                    return $this->errorResponse(__('This debt is already settled.'), 422);
                 }
 
                 if ($request->filled('amount')) {
@@ -330,7 +332,7 @@ class DebtController extends Controller
                     $settleCents = (int) round($baseSettleAmount * 100);
 
                     if ($settleCents > $remainingCents) {
-                        return $this->errorResponse("Settlement amount cannot exceed remaining balance of {$remainingAmount}.", 422);
+                        return $this->errorResponse(__('Settlement amount cannot exceed remaining balance of :amount.', ['amount' => $remainingAmount]), 422);
                     }
                 } else {
                     $baseSettleAmount = $remainingAmount;
@@ -381,7 +383,7 @@ class DebtController extends Controller
                     'settlement_transaction_id' => $settlementTx->id,
                 ]);
 
-                $message = $isFull ? 'Debt settled successfully.' : 'Partial debt settlement recorded successfully.';
+                $message = $isFull ? __('Debt settled successfully.') : __('Partial debt settlement recorded successfully.');
 
                 return $this->successResponse(
                     $this->formatDebt($debt->fresh(['user', 'transaction', 'settlementTransaction', 'settlements.transaction'])),
@@ -402,7 +404,7 @@ class DebtController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -410,12 +412,12 @@ class DebtController extends Controller
             $debt = Debt::where('family_id', $familyId)->find($id);
 
             if (! $debt) {
-                return $this->errorResponse('Debt record not found.', 404);
+                return $this->errorResponse(__('Debt record not found.'), 404);
             }
 
             // Personal debts can only be deleted by their creator
             if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
-                return $this->errorResponse('Debt record not found.', 404);
+                return $this->errorResponse(__('Debt record not found.'), 404);
             }
 
             DB::transaction(function () use ($debt) {
@@ -435,7 +437,7 @@ class DebtController extends Controller
                 $debt->delete();
             });
 
-            return $this->successResponse(null, ucfirst($debt->type).' record deleted successfully.');
+            return $this->successResponse(null, $debt->type === 'lent' ? __('Lent record deleted successfully.') : __('Borrowed record deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete debt failed');
         }
@@ -450,7 +452,7 @@ class DebtController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -458,11 +460,11 @@ class DebtController extends Controller
             $debt = Debt::onlyTrashed()->where('family_id', $familyId)->find($id);
 
             if (! $debt) {
-                return $this->errorResponse('Debt record not found.', 404);
+                return $this->errorResponse(__('Debt record not found.'), 404);
             }
 
             if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
-                return $this->errorResponse('Debt record not found.', 404);
+                return $this->errorResponse(__('Debt record not found.'), 404);
             }
 
             DB::transaction(function () use ($debt) {
@@ -476,7 +478,7 @@ class DebtController extends Controller
                 }
             });
 
-            return $this->successResponse(null, 'Debt restored successfully.');
+            return $this->successResponse(null, __('Debt restored successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Restore debt failed');
         }

@@ -1618,6 +1618,33 @@
       "name": "Settings",
       "item": [
         {
+          "name": "Get locales",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Family-Id",
+                "value": "{{familyId}}",
+                "description": "Family UUID"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/locale",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "locale"
+              ]
+            },
+            "description": "List all supported application locales with code, name, native_name, flag, and is_rtl. Requires authentication and X-Family-Id header."
+          }
+        },
+        {
           "name": "Get currencies",
           "request": {
             "method": "GET",
@@ -1672,7 +1699,7 @@
                 "settings"
               ]
             },
-            "description": "Update preferred language (per-user) and/or family currency (family owner only). At least one of currency or language is required.",
+            "description": "Update preferred language (per-user, one of en, hi, gu, zh, es, fr, ar, bn, pt, ru) and/or family currency (family owner only). At least one of currency or language is required.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"currency\": \"USD\",\n  \"language\": \"en\"\n}"

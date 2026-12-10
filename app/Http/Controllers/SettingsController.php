@@ -5,12 +5,27 @@ namespace App\Http\Controllers;
 use App\Models\Currency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Throwable;
 
 class SettingsController extends Controller
 {
+    /**
+     * List all supported application locales.
+     */
+    public function locales(): JsonResponse
+    {
+        try {
+            return $this->successResponse([
+                'locales' => array_values(config('locales.supported', [])),
+            ], __('Locales retrieved successfully.'));
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Fetch locales failed');
+        }
+    }
+
     /**
      * List all active currencies available for selection in settings.
      */
@@ -23,7 +38,7 @@ class SettingsController extends Controller
 
             return $this->successResponse([
                 'currencies' => $currencies,
-            ], 'Currencies retrieved successfully.');
+            ], __('Currencies retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch currencies failed');
         }
@@ -42,8 +57,10 @@ class SettingsController extends Controller
             }
 
             if (isset($input['language']) && is_string($input['language'])) {
-                $input['language'] = trim($input['language']);
+                $input['language'] = strtolower(trim($input['language']));
             }
+
+            $supportedLocales = array_keys(config('locales.supported', []));
 
             $validator = Validator::make($input, [
                 'currency' => [
@@ -52,11 +69,11 @@ class SettingsController extends Controller
                     'max:3',
                     Rule::exists('currencies', 'code')->where('is_active', true),
                 ],
-                'language' => ['required_without:currency', 'string', 'min:2', 'max:10'],
+                'language' => ['required_without:currency', 'string', Rule::in($supportedLocales)],
             ]);
 
             if ($validator->fails()) {
-                return $this->errorResponse('Validation failed.', 422, $validator->errors());
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
             }
 
             $validated = $validator->validated();
@@ -64,7 +81,7 @@ class SettingsController extends Controller
             $family = tenant();
 
             if (array_key_exists('currency', $validated) && ! $user->isOwner()) {
-                return $this->errorResponse('Only family owners can change the family currency.', 403);
+                return $this->errorResponse(__('Only family owners can change the family currency.'), 403);
             }
 
             if (array_key_exists('currency', $validated)) {
@@ -73,12 +90,13 @@ class SettingsController extends Controller
 
             if (array_key_exists('language', $validated)) {
                 $user->update(['language' => $validated['language']]);
+                App::setLocale($validated['language']);
             }
 
             return $this->successResponse([
                 'currency' => $family->effectiveCurrency(),
                 'language' => $user->language ?? 'en',
-            ], 'Settings updated successfully.');
+            ], __('Settings updated successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Update settings failed');
         }

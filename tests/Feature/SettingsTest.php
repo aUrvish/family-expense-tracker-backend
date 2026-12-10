@@ -162,4 +162,82 @@ class SettingsTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('status', false);
     }
+
+    public function test_locale_list_returns_all_ten_supported_languages(): void
+    {
+        $this->getJson('/api/locale')->assertStatus(401);
+
+        $this->withToken($this->ownerToken)
+            ->getJson('/api/locale')
+            ->assertStatus(400);
+
+        $response = $this->withToken($this->ownerToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->getJson('/api/locale');
+
+        $response->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonCount(10, 'data.locales')
+            ->assertJsonPath('data.locales.0.code', 'en')
+            ->assertJsonPath('data.locales.0.name', 'English')
+            ->assertJsonPath('data.locales.6.code', 'ar')
+            ->assertJsonPath('data.locales.6.is_rtl', true);
+    }
+
+    public function test_settings_rejects_unsupported_language_code(): void
+    {
+        $this->withToken($this->ownerToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'language' => 'de',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['language']);
+    }
+
+    public function test_accept_language_header_and_user_language_localize_responses_errors_and_validation(): void
+    {
+        // 1. Unauthenticated login error localized via Accept-Language header (hi-IN -> hi)
+        $this->withHeader('Accept-Language', 'hi-IN,hi;q=0.9')
+            ->postJson('/api/login', [
+                'email' => 'nobody@example.com',
+                'password' => 'wrongpass',
+            ])
+            ->assertStatus(401)
+            ->assertJsonPath('message', 'अमान्य क्रेडेंशियल।');
+
+        // 2. Validation message localized via Accept-Language header (ar -> ar)
+        $this->withHeader('Accept-Language', 'ar')
+            ->postJson('/api/login', [])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'فشل التحقق.');
+
+        $this->flushHeaders();
+
+        // 3. Authenticated user saved language ('gu') applies automatically without Accept-Language header
+        $this->withToken($this->memberToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'language' => 'gu',
+            ])
+            ->assertOk()
+            ->assertJsonPath('message', 'સેટિંગ્સ સફળતાપૂર્વક અપડેટ થયા.');
+
+        auth()->forgetGuards();
+
+        $this->withToken($this->memberToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->getJson('/api/dashboard')
+            ->assertOk()
+            ->assertJsonPath('message', 'ડેશબોર્ડ ડેટા સફળતાપૂર્વક પ્રાપ્ત થયો.');
+
+        // 4. Member attempting owner-only currency change gets localized 403 in their language ('gu')
+        $this->withToken($this->memberToken)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/settings', [
+                'currency' => 'EUR',
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('message', 'ફક્ત પરિવારના માલિક જ પરિવારનું ચલણ બદલી શકે છે.');
+    }
 }

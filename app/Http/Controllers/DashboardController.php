@@ -24,7 +24,7 @@ class DashboardController extends Controller
             $familyId = tenant('id');
 
             if (! $familyId) {
-                return $this->errorResponse('Family context is required.', 400);
+                return $this->errorResponse(__('Family context is required.'), 400);
             }
 
             $user = $request->user();
@@ -196,7 +196,7 @@ class DashboardController extends Controller
                 ],
             ];
 
-            return $this->successResponse($data, 'Dashboard data retrieved successfully.');
+            return $this->successResponse($data, __('Dashboard data retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch dashboard data failed');
         }
