@@ -1012,7 +1012,7 @@
           }
         },
         {
-          "name": "Create or join family",
+          "name": "Save or join family",
           "request": {
             "method": "POST",
             "header": [
@@ -1039,7 +1039,7 @@
                 "families"
               ]
             },
-            "description": "Creates a new family as owner (send {\"name\": \"...\"}) or joins an existing family as member (send {\"invite_code\": \"...\"}).",
+            "description": "Creates a new family as owner (send {\"name\": \"...\"}), updates an existing family name as owner (send {\"id\": \"<uuid>\", \"name\": \"...\"}), or joins an existing family as member (send {\"invite_code\": \"...\"}).",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"My Second Family\"\n}",

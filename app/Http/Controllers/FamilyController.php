@@ -33,14 +33,16 @@ class FamilyController extends Controller
     }
 
     /**
-     * Create a new family (with `name`) or join an existing family (with `invite_code`).
+     * Create a new family (with `name`), update an existing family (with `id` and `name`),
+     * or join an existing family (with `invite_code`).
      */
-    public function store(Request $request): JsonResponse
+    public function save(Request $request): JsonResponse
     {
         try {
             $validator = Validator::make($request->all(), [
+                'id' => ['nullable', 'uuid', 'exists:families,id'],
                 'name' => ['required_without:invite_code', 'nullable', 'string', 'max:255', 'prohibits:invite_code'],
-                'invite_code' => ['required_without:name', 'nullable', 'string', 'max:64', 'prohibits:name'],
+                'invite_code' => ['required_without:name', 'nullable', 'string', 'max:64', 'prohibits:name,id'],
             ]);
 
             if ($validator->fails()) {
@@ -49,6 +51,31 @@ class FamilyController extends Controller
 
             $data = $validator->validated();
             $user = $request->user();
+
+            if (! empty($data['id'])) {
+                $family = $user->families()->where('families.id', $data['id'])->first();
+
+                if (! $family) {
+                    return $this->errorResponse(__('Family not found.'), 404);
+                }
+
+                if ($family->pivot?->role !== 'owner') {
+                    return $this->errorResponse(__('Only family owners can update the family.'), 403);
+                }
+
+                $family->update([
+                    'name' => trim($data['name']),
+                ]);
+
+                return $this->successResponse([
+                    'family' => [
+                        'id' => $family->id,
+                        'name' => $family->name,
+                        'currency' => $family->effectiveCurrency(),
+                        'role' => 'owner',
+                    ],
+                ], __('Family updated successfully.'));
+            }
 
             if (! empty($data['invite_code'])) {
                 $family = DB::transaction(function () use ($data, $user) {

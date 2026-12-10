@@ -244,4 +244,79 @@ class MultiFamilySupportTest extends TestCase
             ->assertStatus(200)
             ->assertJsonCount(0, 'data.data');
     }
+
+    public function test_owner_can_update_family_name_via_save_endpoint_and_member_cannot(): void
+    {
+        $owner = User::create([
+            'name' => 'Owner',
+            'email' => 'owner.edit@example.com',
+            'password' => 'secret123',
+        ]);
+        $member = User::create([
+            'name' => 'Member',
+            'email' => 'member.edit@example.com',
+            'password' => 'secret123',
+        ]);
+        $stranger = User::create([
+            'name' => 'Stranger',
+            'email' => 'stranger.edit@example.com',
+            'password' => 'secret123',
+        ]);
+
+        $family = Family::create(['name' => 'Original Family Name']);
+        $family->users()->attach($owner->id, ['role' => 'owner']);
+        $family->users()->attach($member->id, ['role' => 'member']);
+
+        $strangerFamily = Family::create(['name' => 'Stranger Family']);
+        $strangerFamily->users()->attach($stranger->id, ['role' => 'owner']);
+
+        $ownerToken = $owner->createToken('auth_token')->plainTextToken;
+        $memberToken = $member->createToken('auth_token')->plainTextToken;
+
+        // 1. Owner can rename via POST /api/families/save
+        $this->withToken($ownerToken)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/families', [
+                'id' => $family->id,
+                'name' => 'Updated Family Name',
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.family.id', $family->id)
+            ->assertJsonPath('data.family.name', 'Updated Family Name');
+
+        $this->assertSame('Updated Family Name', $family->fresh()->name);
+
+        // 2. Member cannot rename -> 403
+        auth()->forgetGuards();
+        $this->withToken($memberToken)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/families', [
+                'id' => $family->id,
+                'name' => 'Member Rename Attempt',
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('status', false);
+
+        $this->assertSame('Updated Family Name', $family->fresh()->name);
+
+        // 3. Non-member cannot rename another family -> 404
+        auth()->forgetGuards();
+        $this->withToken($ownerToken)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/families', [
+                'id' => $strangerFamily->id,
+                'name' => 'Hijack Attempt',
+            ])
+            ->assertStatus(404);
+
+        // 4. Cannot mix id and invite_code -> 422
+        $this->withToken($ownerToken)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/families', [
+                'id' => $family->id,
+                'invite_code' => 'inv_123',
+            ])
+            ->assertStatus(422);
+    }
 }
