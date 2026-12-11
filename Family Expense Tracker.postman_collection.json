@@ -1652,13 +1652,11 @@
               {
                 "key": "Accept",
                 "value": "application/json"
-              },
-              {
-                "key": "X-Family-Id",
-                "value": "{{familyId}}",
-                "description": "Family UUID"
               }
             ],
+            "auth": {
+              "type": "noauth"
+            },
             "url": {
               "raw": "{{baseUrl}}/currency",
               "host": [
@@ -1668,7 +1666,7 @@
                 "currency"
               ]
             },
-            "description": "List all active currencies available for selection in settings. Requires authentication and X-Family-Id header."
+            "description": "List all active currencies available for selection during signup and in settings."
           }
         },
         {

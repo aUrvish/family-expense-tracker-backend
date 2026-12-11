@@ -15,6 +15,8 @@ use App\Http\Controllers\TrashController;
 use App\Http\Middleware\IdentifyFamily;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/currency', [SettingsController::class, 'currencies'])->name('currencies.index');
+
 Route::controller(AuthController::class)
     ->group(function () {
         Route::post('/register', 'register')->middleware('throttle:auth-register')->name('register');
@@ -95,7 +97,6 @@ Route::middleware(['auth:sanctum', IdentifyFamily::class])->group(function () {
 
     Route::controller(SettingsController::class)->group(function () {
         Route::get('/locale', 'locales')->name('locales.index');
-        Route::get('/currency', 'currencies')->name('currencies.index');
         Route::post('/settings', 'update')->name('settings.update');
     });
 });
