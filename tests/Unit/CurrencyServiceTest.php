@@ -54,6 +54,7 @@ class CurrencyServiceTest extends TestCase
 
         $kwdDisplay = $this->service->formatMinorUnits(10125, 'KWD');
         $this->assertSame([
+            'amount_minor' => 10125,
             'amount_cents' => 10125,
             'currency' => 'KWD',
             'symbol' => 'KD',
@@ -62,6 +63,7 @@ class CurrencyServiceTest extends TestCase
 
         $jpyDisplay = $this->service->formatMinorUnits(1500, 'JPY');
         $this->assertSame([
+            'amount_minor' => 1500,
             'amount_cents' => 1500,
             'currency' => 'JPY',
             'symbol' => '¥',

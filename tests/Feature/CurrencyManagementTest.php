@@ -162,4 +162,30 @@ class CurrencyManagementTest extends TestCase
                 ->assertJsonValidationErrors(['currency']);
         }
     }
+
+    public function test_currency_change_remains_blocked_after_soft_deleting_transaction(): void
+    {
+        $family = Family::create(['name' => 'Soft Delete Family', 'currency' => 'USD']);
+        $owner = User::create(['name' => 'Owner', 'email' => 'owner.soft@example.com', 'password' => 'secret123']);
+        $family->users()->attach($owner->id, ['role' => 'owner']);
+        $token = $owner->createToken('auth_token')->plainTextToken;
+
+        $category = Category::create(['name' => 'Food', 'slug' => 'food-soft', 'type' => 'expense', 'icon' => 'cart', 'color' => '#10B981']);
+        $tx = Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $owner->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 1500,
+            'date' => now()->toDateTimeString(),
+            'visibility' => 'shared',
+        ]);
+        $tx->delete();
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/settings', ['currency' => 'INR'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['currency']);
+    }
 }

@@ -123,9 +123,9 @@ class CurrencyService
     /**
      * Build the UI `display` object from stored minor units.
      *
-     * Example: formatMinorUnits(150050, "INR") => ['amount_cents' => 150050, 'currency' => 'INR', 'symbol' => '₹', 'formatted' => '₹1,500.50'].
+     * Example: formatMinorUnits(150050, "INR") => ['amount_minor' => 150050, 'amount_cents' => 150050, 'currency' => 'INR', 'symbol' => '₹', 'formatted' => '₹1,500.50'].
      *
-     * @return array{amount_cents: int, currency: string, symbol: string, formatted: string}
+     * @return array{amount_minor: int, amount_cents: int, currency: string, symbol: string, formatted: string}
      */
     public function formatMinorUnits(int $minorUnits, string $currency): array
     {
@@ -143,6 +143,7 @@ class CurrencyService
             : "{$symbol}{$formattedNumber}";
 
         return [
+            'amount_minor' => $minorUnits,
             'amount_cents' => $minorUnits,
             'currency' => $currency,
             'symbol' => $symbol,
