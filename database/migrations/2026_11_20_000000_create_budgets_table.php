@@ -15,7 +15,7 @@ return new class extends Migration
             $table->id();
             $table->foreignUuid('family_id')->constrained('families')->cascadeOnDelete();
             $table->foreignId('category_id')->constrained('categories')->cascadeOnDelete();
-            $table->decimal('amount', 12, 2);
+            $table->bigInteger('amount');
             $table->timestamps();
 
             $table->unique(['family_id', 'category_id']);

@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -39,10 +40,23 @@ class FamilyController extends Controller
     public function save(Request $request): JsonResponse
     {
         try {
-            $validator = Validator::make($request->all(), [
+            $input = $request->all();
+
+            if (isset($input['currency']) && is_string($input['currency'])) {
+                $input['currency'] = strtoupper(trim($input['currency']));
+            }
+
+            $validator = Validator::make($input, [
                 'id' => ['nullable', 'uuid', 'exists:families,id'],
                 'name' => ['required_without:invite_code', 'nullable', 'string', 'max:255', 'prohibits:invite_code'],
-                'invite_code' => ['required_without:name', 'nullable', 'string', 'max:64', 'prohibits:name,id'],
+                'invite_code' => ['required_without:name', 'nullable', 'string', 'max:64', 'prohibits:name,id,currency'],
+                'currency' => [
+                    'nullable',
+                    'string',
+                    'max:3',
+                    'prohibits:invite_code',
+                    Rule::exists('currencies', 'code')->where('is_active', true),
+                ],
             ]);
 
             if ($validator->fails()) {
@@ -115,6 +129,7 @@ class FamilyController extends Controller
             $family = DB::transaction(function () use ($data, $user) {
                 $family = Family::create([
                     'name' => trim($data['name']),
+                    'currency' => $data['currency'] ?? 'USD',
                 ]);
 
                 $family->users()->attach($user->id, ['role' => 'owner']);

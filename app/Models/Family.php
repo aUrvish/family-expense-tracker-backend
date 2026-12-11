@@ -50,7 +50,7 @@ class Family extends Tenant
      */
     public function effectiveCurrency(): string
     {
-        return $this->currency ?: (string) config('app.base_currency', 'USD');
+        return strtoupper($this->currency ?: 'USD');
     }
 
     /**

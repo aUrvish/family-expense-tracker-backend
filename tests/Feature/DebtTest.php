@@ -105,7 +105,7 @@ class DebtTest extends TestCase
             'user_id' => $user->id,
             'person_name' => 'John Doe',
             'type' => 'lent',
-            'amount' => 5000.00,
+            'amount' => 500000,
             'status' => 'pending',
             'transaction_id' => $transactionId,
         ]);
@@ -116,7 +116,7 @@ class DebtTest extends TestCase
             'family_id' => $family->id,
             'user_id' => $user->id,
             'type' => 'expense',
-            'amount' => 5000.00,
+            'amount' => 500000,
             'note' => 'Lent to John Doe: Emergency loan for medical bill',
             'visibility' => 'shared',
         ]);
@@ -165,7 +165,7 @@ class DebtTest extends TestCase
         $this->assertDatabaseHas('debts', [
             'id' => $debtId,
             'type' => 'borrowed',
-            'amount' => 12000.00,
+            'amount' => 1200000,
             'visibility' => 'personal',
         ]);
 
@@ -173,7 +173,7 @@ class DebtTest extends TestCase
         $this->assertDatabaseHas('transactions', [
             'id' => $transactionId,
             'type' => 'income',
-            'amount' => 12000.00,
+            'amount' => 1200000,
             'note' => 'Borrowed from Jane Smith: Borrowed for car repair',
             'visibility' => 'personal',
         ]);
@@ -221,7 +221,7 @@ class DebtTest extends TestCase
             'family_id' => $family->id,
             'user_id' => $user->id,
             'type' => 'income',
-            'amount' => 3000.00,
+            'amount' => 300000,
             'note' => 'Settled: Received from Mark: Short term cash',
         ]);
 
@@ -274,7 +274,7 @@ class DebtTest extends TestCase
             'family_id' => $family->id,
             'user_id' => $user->id,
             'type' => 'expense',
-            'amount' => 8000.00,
+            'amount' => 800000,
             'note' => 'Settled: Paid to Uncle Dave: House renovation advance',
         ]);
     }
@@ -321,13 +321,13 @@ class DebtTest extends TestCase
         $this->assertDatabaseHas('debts', [
             'id' => $debtId,
             'person_name' => 'Thomas',
-            'amount' => 1500.00,
+            'amount' => 150000,
             'note' => 'Updated note',
         ]);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $txId,
-            'amount' => 1500.00,
+            'amount' => 150000,
             'note' => 'Lent to Thomas: Updated note',
         ]);
     }
@@ -441,7 +441,7 @@ class DebtTest extends TestCase
             'user_id' => $user->id,
             'person_name' => 'Sarah',
             'type' => 'lent',
-            'amount' => 4000.00,
+            'amount' => 400000,
             'date' => '2026-11-12',
             'visibility' => 'shared',
             'status' => 'pending',

@@ -2,7 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Budget;
 use App\Models\Currency;
+use App\Models\Debt;
+use App\Models\DebtSettlement;
+use App\Models\RecurringTransaction;
+use App\Models\Transaction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -84,7 +89,23 @@ class SettingsController extends Controller
                 return $this->errorResponse(__('Only family owners can change the family currency.'), 403);
             }
 
-            if (array_key_exists('currency', $validated)) {
+            if (array_key_exists('currency', $validated) && $validated['currency'] !== $family->effectiveCurrency()) {
+                $hasFinancialRecords = Transaction::withTrashed()->where('family_id', $family->id)->exists()
+                    || Budget::where('family_id', $family->id)->exists()
+                    || Debt::withTrashed()->where('family_id', $family->id)->exists()
+                    || DebtSettlement::withTrashed()
+                        ->whereHas('debt', fn ($q) => $q->withTrashed()->where('family_id', $family->id))
+                        ->exists()
+                    || RecurringTransaction::withTrashed()->where('family_id', $family->id)->exists();
+
+                if ($hasFinancialRecords) {
+                    $message = __('Family currency cannot be changed after financial records exist.');
+
+                    return $this->errorResponse($message, 422, [
+                        'currency' => [$message],
+                    ]);
+                }
+
                 $family->update(['currency' => $validated['currency']]);
             }
 

@@ -56,22 +56,22 @@ class ReportTest extends TestCase
             'user_id' => $anita->id,
             'category_id' => $groceries->id,
             'type' => 'expense',
-            'amount' => 51360,
+            'amount' => 5136000,
             'date' => '2026-10-15',
             'visibility' => 'shared',
         ]);
 
         // Current month: November 2026 (Total spend 48,260 => 3,100 less than October)
         // Week 1 (Day 1-7): 10,500
-        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $groceries->id, 'type' => 'expense', 'amount' => 10500, 'date' => '2026-11-04', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $groceries->id, 'type' => 'expense', 'amount' => 1050000, 'date' => '2026-11-04', 'visibility' => 'shared']);
         // Week 2 (Day 8-14): 16,200
-        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $bills->id, 'type' => 'expense', 'amount' => 11200, 'date' => '2026-11-10', 'visibility' => 'shared']);
-        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $groceries->id, 'type' => 'expense', 'amount' => 4300, 'date' => '2026-11-12', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $bills->id, 'type' => 'expense', 'amount' => 1120000, 'date' => '2026-11-10', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $groceries->id, 'type' => 'expense', 'amount' => 430000, 'date' => '2026-11-12', 'visibility' => 'shared']);
         // Week 3 (Day 15-21): 9,600
-        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $school->id, 'type' => 'expense', 'amount' => 9600, 'date' => '2026-11-18', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $school->id, 'type' => 'expense', 'amount' => 960000, 'date' => '2026-11-18', 'visibility' => 'shared']);
         // Week 4 (Day 22-30): 11,960
-        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $medical->id, 'type' => 'expense', 'amount' => 8400, 'date' => '2026-11-25', 'visibility' => 'shared']);
-        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $other->id, 'type' => 'expense', 'amount' => 4260, 'date' => '2026-11-28', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $medical->id, 'type' => 'expense', 'amount' => 840000, 'date' => '2026-11-25', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $anita->id, 'category_id' => $other->id, 'type' => 'expense', 'amount' => 426000, 'date' => '2026-11-28', 'visibility' => 'shared']);
 
         $response = $this->withToken($token)
             ->withHeader('X-Family-Id', $family->id)
@@ -128,7 +128,7 @@ class ReportTest extends TestCase
             'user_id' => $anita->id,
             'category_id' => $category->id,
             'type' => 'expense',
-            'amount' => 3000,
+            'amount' => 300000,
             'date' => '2026-11-05',
             'visibility' => 'personal',
         ]);
@@ -139,7 +139,7 @@ class ReportTest extends TestCase
             'user_id' => $rakesh->id,
             'category_id' => $category->id,
             'type' => 'expense',
-            'amount' => 7000,
+            'amount' => 700000,
             'date' => '2026-11-05',
             'visibility' => 'personal',
         ]);
@@ -172,7 +172,7 @@ class ReportTest extends TestCase
             'user_id' => $user->id,
             'category_id' => $category->id,
             'type' => 'expense',
-            'amount' => 1250,
+            'amount' => 125000,
             'date' => '2026-11-10',
             'visibility' => 'shared',
             'note' => 'Weekly milk & veg',

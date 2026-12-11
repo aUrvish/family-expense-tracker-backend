@@ -54,21 +54,21 @@ class BudgetTest extends TestCase
         $month = now()->month;
         $year = now()->year;
 
-        // Set budgets matching the design: Total 65,000
-        Budget::create(['family_id' => $family->id, 'category_id' => $groceries->id, 'amount' => 15000]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $medical->id, 'amount' => 8000]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $bills->id, 'amount' => 14000]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $school->id, 'amount' => 12000]);
-        Budget::create(['family_id' => $family->id, 'category_id' => $other->id, 'amount' => 16000]);
+        // Set budgets matching the design: Total 65,000 (stored in minor units)
+        Budget::create(['family_id' => $family->id, 'category_id' => $groceries->id, 'amount' => 1500000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $medical->id, 'amount' => 800000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $bills->id, 'amount' => 1400000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $school->id, 'amount' => 1200000]);
+        Budget::create(['family_id' => $family->id, 'category_id' => $other->id, 'amount' => 1600000]);
 
         $today = now()->toDateString();
 
-        // Create transactions matching the design: Total 48,260
-        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $groceries->id, 'type' => 'expense', 'amount' => 14800, 'date' => $today, 'visibility' => 'shared']);
-        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $medical->id, 'type' => 'expense', 'amount' => 8400, 'date' => $today, 'visibility' => 'shared']);
-        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $bills->id, 'type' => 'expense', 'amount' => 11200, 'date' => $today, 'visibility' => 'shared']);
-        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $school->id, 'type' => 'expense', 'amount' => 9600, 'date' => $today, 'visibility' => 'shared']);
-        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $other->id, 'type' => 'expense', 'amount' => 4260, 'date' => $today, 'visibility' => 'shared']);
+        // Create transactions matching the design: Total 48,260 (stored in minor units)
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $groceries->id, 'type' => 'expense', 'amount' => 1480000, 'date' => $today, 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $medical->id, 'type' => 'expense', 'amount' => 840000, 'date' => $today, 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $bills->id, 'type' => 'expense', 'amount' => 1120000, 'date' => $today, 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $school->id, 'type' => 'expense', 'amount' => 960000, 'date' => $today, 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $other->id, 'type' => 'expense', 'amount' => 426000, 'date' => $today, 'visibility' => 'shared']);
 
         $response = $this->withToken($token)
             ->withHeader('X-Family-Id', $family->id)
@@ -151,7 +151,7 @@ class BudgetTest extends TestCase
 
         $this->assertDatabaseHas('budgets', [
             'id' => $budgetId,
-            'amount' => 18000,
+            'amount' => 1800000,
         ]);
     }
 
@@ -246,7 +246,7 @@ class BudgetTest extends TestCase
             'user_id' => $user->id,
             'category_id' => $category->id,
             'type' => 'expense',
-            'amount' => 2500,
+            'amount' => 250000,
             'date' => '2027-01-15',
             'visibility' => 'shared',
         ]);
@@ -278,7 +278,7 @@ class BudgetTest extends TestCase
         $this->assertDatabaseHas('budgets', [
             'family_id' => $family->id,
             'category_id' => $category->id,
-            'amount' => 12000,
+            'amount' => 1200000,
         ]);
     }
 }

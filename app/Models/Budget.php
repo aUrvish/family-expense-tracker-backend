@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property string $family_id
  * @property int $category_id
- * @property string $amount Decimal amount
+ * @property int $amount Minor-unit integer amount
  * @property int|string|null $created_at
  * @property int|string|null $updated_at
  */
@@ -32,7 +32,7 @@ class Budget extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:2',
+            'amount' => 'integer',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',
         ];

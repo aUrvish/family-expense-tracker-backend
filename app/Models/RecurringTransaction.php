@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $user_id
  * @property int $category_id
  * @property string $type 'expense' or 'income'
- * @property string $amount Decimal base amount
+ * @property int $amount Minor-unit integer amount
  * @property string $frequency 'daily', 'weekly', 'monthly', 'yearly'
  * @property int $interval
  * @property int|string $start_date
@@ -61,7 +61,7 @@ class RecurringTransaction extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:2',
+            'amount' => 'integer',
             'interval' => 'integer',
             'start_date' => 'timestamp',
             'end_date' => 'timestamp',

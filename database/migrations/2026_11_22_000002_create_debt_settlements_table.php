@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('debts', function (Blueprint $table) {
-            $table->decimal('settled_amount', 12, 2)->nullable()->after('amount');
+            $table->bigInteger('settled_amount')->nullable()->after('amount');
             $table->softDeletes()->after('settlement_transaction_id');
         });
 
@@ -21,7 +21,7 @@ return new class extends Migration
             $table->foreignId('debt_id')->constrained('debts')->cascadeOnDelete();
             $table->foreignId('transaction_id')->nullable()->constrained('transactions')->nullOnDelete();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-            $table->decimal('amount', 12, 2);
+            $table->bigInteger('amount');
             $table->date('date');
             $table->string('note')->nullable();
             $table->timestamps();

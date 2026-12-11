@@ -107,10 +107,10 @@
                 "register"
               ]
             },
-            "description": "Register a user. Omit invite_code to create a new family, or supply a valid invitation code to join an existing family.",
+            "description": "Register a user. Omit invite_code to create a new family (with optional currency, default USD), or supply a valid invitation code to join an existing family.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Alex Morgan\",\n  \"email\": \"alex@example.com\",\n  \"password\": \"password123\",\n  \"password_confirmation\": \"password123\",\n  \"family_name\": \"Morgan Family\"\n}",
+              "raw": "{\n  \"name\": \"Alex Morgan\",\n  \"email\": \"alex@example.com\",\n  \"password\": \"password123\",\n  \"password_confirmation\": \"password123\",\n  \"family_name\": \"Morgan Family\",\n  \"currency\": \"USD\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1039,10 +1039,10 @@
                 "families"
               ]
             },
-            "description": "Creates a new family as owner (send {\"name\": \"...\"}), updates an existing family name as owner (send {\"id\": \"<uuid>\", \"name\": \"...\"}), or joins an existing family as member (send {\"invite_code\": \"...\"}).",
+            "description": "Creates a new family as owner (send {\"name\": \"...\", \"currency\": \"INR\"}), updates an existing family name as owner (send {\"id\": \"<uuid>\", \"name\": \"...\"}), or joins an existing family as member (send {\"invite_code\": \"...\"}).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"My Second Family\"\n}",
+              "raw": "{\n  \"name\": \"My Second Family\",\n  \"currency\": \"INR\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1699,7 +1699,7 @@
                 "settings"
               ]
             },
-            "description": "Update preferred language (per-user, one of en, hi, gu, zh, es, fr, ar, bn, pt, ru) and/or family currency (family owner only). At least one of currency or language is required.",
+            "description": "Update preferred language (per-user, one of en, hi, gu, zh, es, fr, ar, bn, pt, ru) and/or family currency (family owner only, allowed only before any financial records exist). At least one of currency or language is required.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"currency\": \"USD\",\n  \"language\": \"en\"\n}"

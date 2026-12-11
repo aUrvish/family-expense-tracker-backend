@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $debt_id
  * @property int|null $transaction_id
  * @property int $user_id
- * @property string $amount Decimal amount
+ * @property int $amount Minor-unit integer amount
  * @property int|string $date
  * @property string|null $note
  * @property int|string|null $created_at
@@ -40,7 +40,7 @@ class DebtSettlement extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:2',
+            'amount' => 'integer',
             'date' => 'timestamp',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',

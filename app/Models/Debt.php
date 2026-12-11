@@ -16,8 +16,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $user_id
  * @property string $person_name
  * @property string $type 'lent' or 'borrowed'
- * @property string $amount Decimal amount
- * @property string $settled_amount Decimal amount settled so far
+ * @property int $amount Minor-unit integer amount
+ * @property int $settled_amount Minor-unit integer amount settled so far
  * @property int|string $date
  * @property int|string|null $due_date
  * @property string|null $note
@@ -29,7 +29,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int|string|null $created_at
  * @property int|string|null $updated_at
  * @property int|string|null $deleted_at
- * @property-read float $remaining_amount
+ * @property-read int $remaining_amount
  */
 #[Fillable([
     'family_id',
@@ -59,8 +59,8 @@ class Debt extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:2',
-            'settled_amount' => 'decimal:2',
+            'amount' => 'integer',
+            'settled_amount' => 'integer',
             'date' => 'timestamp',
             'due_date' => 'timestamp',
             'settled_at' => 'timestamp',
@@ -116,29 +116,29 @@ class Debt extends Model
      * Get the settled amount, preserving correct balance for existing settled debts
      * that were settled before the settled_amount column was introduced.
      */
-    public function getSettledAmountAttribute(?string $value): string
+    public function getSettledAmountAttribute(mixed $value): int
     {
-        $settled = (float) $value;
-        $amount = (float) ($this->attributes['amount'] ?? 0);
+        $settled = (int) $value;
+        $amount = (int) ($this->attributes['amount'] ?? 0);
         $status = $this->attributes['status'] ?? null;
 
-        if ($status === 'settled' && $settled <= 0.0 && $amount > 0.0) {
-            return number_format($amount, 2, '.', '');
+        if ($status === 'settled' && $settled <= 0 && $amount > 0) {
+            return $amount;
         }
 
-        return number_format($settled, 2, '.', '');
+        return $settled;
     }
 
     /**
-     * Calculate remaining unsettled balance in base amount.
+     * Calculate remaining unsettled balance in minor units.
      */
-    public function getRemainingAmountAttribute(): float
+    public function getRemainingAmountAttribute(): int
     {
         if ($this->status === 'settled') {
-            return 0.0;
+            return 0;
         }
 
-        return max(0.0, round((float) $this->amount - (float) $this->settled_amount, 2));
+        return max(0, (int) $this->amount - (int) $this->settled_amount);
     }
 
     /**
