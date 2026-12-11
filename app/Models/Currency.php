@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -51,15 +50,5 @@ class Currency extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);
-    }
-
-    /**
-     * Get exchange rates recorded for this currency.
-     *
-     * @return HasMany<ExchangeRate, $this>
-     */
-    public function exchangeRates(): HasMany
-    {
-        return $this->hasMany(ExchangeRate::class, 'currency', 'code');
     }
 }

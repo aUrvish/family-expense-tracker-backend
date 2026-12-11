@@ -3,13 +3,14 @@
 namespace App\Services;
 
 use App\Models\Currency;
-use App\Models\ExchangeRate;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\Log;
-use RuntimeException;
 
 /**
- * Service handling currency exchange rate lookup, conversion, and formatting.
+ * Handles currency precision validation, minor-unit conversion (BIGINT storage), and UI formatting.
+ *
+ * Examples:
+ * - INR (2 decimals): 1500.50 <-> 150050
+ * - JPY (0 decimals): 1500    <-> 1500
+ * - KWD (3 decimals): 10.125  <-> 10125
  */
 class CurrencyService
 {
@@ -21,189 +22,120 @@ class CurrencyService
     protected array $currencyCache = [];
 
     /**
-     * Convert an amount stored in base currency cents into target currency cents.
-     * Supports currencies with different decimal places (e.g. JPY = 0, USD = 2, KWD = 3).
+     * Check that a major-unit input does not exceed the currency's allowed decimal places.
      *
-     * @param  int  $cents  Amount in base currency cents
-     * @param  string  $to  Target ISO 4217 currency code
-     * @param  Carbon  $date  Transaction date for historical exchange rate lookup
-     * @param  bool  $strict  Whether to throw an exception if no exact/prior rate exists
-     * @return int Converted amount in target currency cents
+     * Example: INR allows "1500.50" (true) but rejects "1500.555" (false); JPY rejects "1500.5" (false).
+     */
+    public function hasValidPrecision(mixed $amount, string $currency): bool
+    {
+        if (! is_numeric($amount)) {
+            return false;
+        }
+
+        $normalized = is_float($amount)
+            ? rtrim(rtrim(sprintf('%.10F', $amount), '0'), '.')
+            : trim((string) $amount);
+
+        if (! preg_match('/^-?\d+(?:\.(\d+))?$/', $normalized, $matches)) {
+            return false;
+        }
+
+        $decimals = $this->getCurrencyModel($currency)?->decimal_places ?? 2;
+        $fraction = $matches[1] ?? '';
+
+        return strlen($fraction) <= $decimals;
+    }
+
+    /**
+     * Convert a major-unit input to integer minor units for BIGINT database storage.
      *
-     * @throws RuntimeException If strict is true and no exchange rate is found on or before the date.
+     * Example: toMinorUnits("1500.50", "INR") => 150050; toMinorUnits("10.125", "KWD") => 10125.
      */
-    public function convert(int $cents, string $to, Carbon $date, bool $strict = false): int
+    public function toMinorUnits(string|int|float $amount, string $currency): int
     {
-        $to = strtoupper(trim($to));
-        $baseCurrency = strtoupper((string) config('app.base_currency', 'USD'));
-
-        if ($cents === 0 || $to === $baseCurrency) {
-            return $cents;
+        $decimals = $this->getCurrencyModel($currency)?->decimal_places ?? 2;
+        $normalized = is_float($amount)
+            ? rtrim(rtrim(sprintf('%.10F', $amount), '0'), '.')
+            : trim((string) $amount);
+        if ($normalized === '-0') {
+            $normalized = '0';
         }
 
-        $rate = $this->getRate($to, $date, $strict);
+        $negative = str_starts_with($normalized, '-');
+        if ($negative) {
+            $normalized = substr($normalized, 1);
+        }
 
-        $baseModel = $this->getCurrencyModel($baseCurrency);
-        $targetModel = $this->getCurrencyModel($to);
+        [$whole, $fraction] = array_pad(explode('.', $normalized, 2), 2, '');
+        $whole = $whole === '' ? '0' : ltrim($whole, '0');
+        if ($whole === '') {
+            $whole = '0';
+        }
 
-        $baseDecimals = $baseModel ? $baseModel->decimal_places : 2;
-        $targetDecimals = $targetModel ? $targetModel->decimal_places : 2;
+        if ($decimals === 0) {
+            $minor = (int) $whole;
+        } else {
+            $paddedFraction = substr(str_pad($fraction, $decimals, '0', STR_PAD_RIGHT), 0, $decimals);
+            $minor = (int) ($whole.$paddedFraction);
+        }
 
-        $decimalDifference = $targetDecimals - $baseDecimals;
-
-        return (int) round($cents * $rate * (10 ** $decimalDifference));
+        return $negative ? -$minor : $minor;
     }
 
     /**
-     * Convert an amount from target currency cents back into base currency cents.
+     * Convert stored minor units to a plain number for summary totals and charts.
      *
-     * @param  int  $targetCents  Amount in target currency cents/units
-     * @param  string  $from  Source ISO 4217 currency code
-     * @param  Carbon  $date  Transaction date for historical rate lookup
-     * @param  bool  $strict  Whether to throw if rate missing
-     * @return int Amount in base currency cents
+     * Example: toMajorUnits(150050, "INR") => 1500.5; toMajorUnits(1500, "JPY") => 1500.
      */
-    public function convertToBase(int $targetCents, string $from, Carbon $date, bool $strict = false): int
+    public function toMajorUnits(int $minorUnits, string $currency): int|float
     {
-        $from = strtoupper(trim($from));
-        $baseCurrency = strtoupper((string) config('app.base_currency', 'USD'));
+        $decimals = $this->getCurrencyModel($currency)?->decimal_places ?? 2;
 
-        if ($targetCents === 0 || $from === $baseCurrency) {
-            return $targetCents;
+        if ($decimals === 0) {
+            return $minorUnits;
         }
 
-        $rate = $this->getRate($from, $date, $strict);
-
-        if ($rate <= 0) {
-            return $targetCents;
-        }
-
-        $baseModel = $this->getCurrencyModel($baseCurrency);
-        $fromModel = $this->getCurrencyModel($from);
-
-        $baseDecimals = $baseModel ? $baseModel->decimal_places : 2;
-        $fromDecimals = $fromModel ? $fromModel->decimal_places : 2;
-
-        $decimalDifference = $fromDecimals - $baseDecimals;
-
-        return (int) round(($targetCents / $rate) / (10 ** $decimalDifference));
+        return round($minorUnits / (10 ** $decimals), $decimals);
     }
 
     /**
-     * Convert a decimal amount from user/family currency into base currency units for database storage.
+     * Convert stored minor units to a fixed-decimal string (preserves trailing zeros).
+     *
+     * Example: formatMajorAmount(150050, "INR") => "1500.50"; formatMajorAmount(1500, "JPY") => "1500".
      */
-    public function convertToBaseAmount(float $amount, string $from, mixed $date = null): float
+    public function formatMajorAmount(int $minorUnits, string $currency): string
     {
-        $from = strtoupper(trim($from));
-        $baseCurrency = strtoupper((string) config('app.base_currency', 'USD'));
+        $decimals = $this->getCurrencyModel($currency)?->decimal_places ?? 2;
+        $negative = $minorUnits < 0;
+        $abs = (string) abs($minorUnits);
 
-        if ($from === $baseCurrency || $amount == 0) {
-            return round($amount, 2);
+        if ($decimals === 0) {
+            return ($negative ? '-' : '').$abs;
         }
 
-        $fromModel = $this->getCurrencyModel($from);
-        $fromDecimals = $fromModel ? $fromModel->decimal_places : 2;
-        $targetCents = (int) round($amount * (10 ** $fromDecimals));
+        $padded = str_pad($abs, $decimals + 1, '0', STR_PAD_LEFT);
+        $whole = substr($padded, 0, -$decimals);
+        $fraction = substr($padded, -$decimals);
 
-        $lookupDate = $date ? Carbon::parse($date) : now();
-        $baseCents = $this->convertToBase($targetCents, $from, $lookupDate);
-
-        return round($baseCents / 100, 2);
+        return ($negative ? '-' : '').$whole.'.'.$fraction;
     }
 
     /**
-     * Convert a decimal amount from base currency into target currency units.
+     * Build the UI `display` object from stored minor units.
+     *
+     * Example: formatMinorUnits(150050, "INR") => ['amount_minor' => 150050, 'amount_cents' => 150050, 'currency' => 'INR', 'symbol' => '₹', 'formatted' => '₹1,500.50'].
+     *
+     * @return array{amount_minor: int, amount_cents: int, currency: string, symbol: string, formatted: string}
      */
-    public function convertAmount(float $baseAmount, string $to, mixed $date = null): float
-    {
-        $to = strtoupper(trim($to));
-        $baseCurrency = strtoupper((string) config('app.base_currency', 'USD'));
-
-        if ($to === $baseCurrency || $baseAmount == 0) {
-            return round($baseAmount, 2);
-        }
-
-        $baseCents = (int) round($baseAmount * 100);
-        $lookupDate = $date ? Carbon::parse($date) : now();
-        $convertedCents = $this->convert($baseCents, $to, $lookupDate);
-
-        $targetModel = $this->getCurrencyModel($to);
-        $targetDecimals = $targetModel ? $targetModel->decimal_places : 2;
-
-        return round($convertedCents / (10 ** $targetDecimals), $targetDecimals);
-    }
-
-    /**
-     * Lookup exchange rate for a currency on or before the given date with safe fallback.
-     */
-    public function getRate(string $currency, Carbon $date, bool $strict = false): float
+    public function formatMinorUnits(int $minorUnits, string $currency): array
     {
         $currency = strtoupper(trim($currency));
-        $baseCurrency = strtoupper((string) config('app.base_currency', 'USD'));
-
-        if ($currency === $baseCurrency) {
-            return 1.0;
-        }
-
-        $dateString = $date->toDateString();
-
-        // 1. Look for exchange rate on or before requested date
-        $record = ExchangeRate::query()
-            ->where('currency', $currency)
-            ->where('date', '<=', $dateString)
-            ->orderByDesc('date')
-            ->first();
-
-        if ($record) {
-            return (float) $record->rate;
-        }
-
-        if ($strict) {
-            throw new RuntimeException("Exchange rate not found for currency [{$currency}] on or before [{$dateString}].");
-        }
-
-        // 2. Safe Fallback: Look for earliest rate on or after requested date
-        $fallbackAfter = ExchangeRate::query()
-            ->where('currency', $currency)
-            ->where('date', '>=', $dateString)
-            ->orderBy('date')
-            ->first();
-
-        if ($fallbackAfter) {
-            return (float) $fallbackAfter->rate;
-        }
-
-        // 3. Safe Fallback: Latest available rate in the database for that currency
-        $latest = ExchangeRate::query()
-            ->where('currency', $currency)
-            ->orderByDesc('date')
-            ->first();
-
-        if ($latest) {
-            return (float) $latest->rate;
-        }
-
-        Log::warning("No exchange rate found for currency [{$currency}] in database. Using 1.0 fallback.");
-
-        return 1.0;
-    }
-
-    /**
-     * Format an already converted cent amount into structured display metadata.
-     *
-     * @param  int  $convertedCents  Amount in target currency cents/units
-     * @param  string  $targetCurrency  Target ISO 4217 currency code
-     * @return array{amount_cents: int, currency: string, symbol: string, formatted: string}
-     */
-    public function formatConverted(int $convertedCents, string $targetCurrency): array
-    {
-        $targetCurrency = strtoupper(trim($targetCurrency));
-        $currencyModel = $this->getCurrencyModel($targetCurrency);
+        $currencyModel = $this->getCurrencyModel($currency);
 
         $decimals = $currencyModel ? $currencyModel->decimal_places : 2;
         $symbol = $currencyModel ? $currencyModel->symbol : '$';
 
-        $units = $convertedCents / (10 ** $decimals);
+        $units = $minorUnits / (10 ** $decimals);
         $formattedNumber = number_format($units, $decimals);
 
         $formatted = (mb_strlen($symbol) > 1 && ! str_ends_with($symbol, '$'))
@@ -211,32 +143,16 @@ class CurrencyService
             : "{$symbol}{$formattedNumber}";
 
         return [
-            'amount_cents' => $convertedCents,
-            'currency' => $targetCurrency,
+            'amount_minor' => $minorUnits,
+            'amount_cents' => $minorUnits,
+            'currency' => $currency,
             'symbol' => $symbol,
             'formatted' => $formatted,
         ];
     }
 
     /**
-     * Convert base cents and generate structured display metadata.
-     *
-     * @param  int  $baseCents  Amount in base currency cents
-     * @param  string  $targetCurrency  Target ISO 4217 currency code
-     * @param  Carbon  $date  Transaction date
-     * @return array{amount_cents: int, currency: string, symbol: string, formatted: string}
-     */
-    public function formatWithDisplay(int $baseCents, string $targetCurrency, Carbon $date): array
-    {
-        $convertedCents = $this->convert($baseCents, $targetCurrency, $date);
-
-        return $this->formatConverted($convertedCents, $targetCurrency);
-    }
-
-    /**
-     * Retrieve and memoize an active Currency model by its ISO code.
-     *
-     * @param  string  $code  ISO 4217 currency code
+     * Retrieve and memoize a Currency model by its ISO code.
      */
     public function getCurrencyModel(string $code): ?Currency
     {

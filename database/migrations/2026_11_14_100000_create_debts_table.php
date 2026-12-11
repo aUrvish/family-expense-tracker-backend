@@ -17,7 +17,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->string('person_name');
             $table->string('type', 20); // 'lent' or 'borrowed'
-            $table->decimal('amount', 12, 2);
+            $table->bigInteger('amount');
             $table->date('date');
             $table->date('due_date')->nullable();
             $table->string('note')->nullable();

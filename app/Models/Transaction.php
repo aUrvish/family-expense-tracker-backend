@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $category_id
  * @property int|null $recurring_transaction_id
  * @property string $type 'expense' or 'income'
- * @property string $amount Decimal amount
+ * @property int $amount Minor-unit integer amount
  * @property int|string $date
  * @property string|null $note
  * @property string|null $payment_method
@@ -49,7 +49,7 @@ class Transaction extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:2',
+            'amount' => 'integer',
             'date' => 'timestamp',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',

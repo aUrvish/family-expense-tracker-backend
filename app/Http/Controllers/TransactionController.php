@@ -128,15 +128,24 @@ class TransactionController extends Controller
             $validated = $validator->validated();
             $user = $request->user();
 
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
+
+            if (! $currencyService->hasValidPrecision($request->input('amount'), $currency)) {
+                $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
+
+                return $this->errorResponse(__('Validation failed.'), 422, [
+                    'amount' => [$decimals === 0
+                        ? __('The :attribute must be a whole number for :currency.', ['attribute' => 'amount', 'currency' => $currency])
+                        : __('The :attribute may not have more than :decimals decimal places for :currency.', ['attribute' => 'amount', 'decimals' => $decimals, 'currency' => $currency])],
+                ]);
+            }
 
             $date = $request->filled('date')
                 ? $this->parseDate($request->input('date'))->toDateTimeString()
                 : now()->toDateTimeString();
 
-            $rawAmount = (float) $validated['amount'];
-            $baseAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, $this->parseDate($date));
+            $minorAmount = $currencyService->toMinorUnits($validated['amount'], $currency);
 
             // Update existing transaction if 'id' is provided
             if (! empty($validated['id'])) {
@@ -153,7 +162,7 @@ class TransactionController extends Controller
                 $transaction->update([
                     'category_id' => $validated['category_id'],
                     'type' => $validated['type'],
-                    'amount' => $baseAmount,
+                    'amount' => $minorAmount,
                     'date' => $request->filled('date') ? $date : ($transaction->date ? $this->parseDate($transaction->date)->toDateTimeString() : $date),
                     'note' => $validated['note'] ?? null,
                     'payment_method' => $validated['payment_method'] ?? null,
@@ -173,7 +182,7 @@ class TransactionController extends Controller
                 'user_id' => $user->id,
                 'category_id' => $validated['category_id'],
                 'type' => $validated['type'],
-                'amount' => $baseAmount,
+                'amount' => $minorAmount,
                 'date' => $date,
                 'note' => $validated['note'] ?? null,
                 'payment_method' => $validated['payment_method'] ?? null,
@@ -293,12 +302,14 @@ class TransactionController extends Controller
      */
     protected function formatTransaction(Transaction $transaction): array
     {
-        $currency = tenant('currency') ?: config('app.base_currency', 'USD');
-        $cents = (int) round((float) $transaction->amount * 100);
-        $date = $transaction->date ? $this->parseDate($transaction->date) : now();
+        $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
+        $currencyService = app(CurrencyService::class);
+        $minorAmount = (int) $transaction->amount;
 
         $data = $transaction->toArray();
-        $data['display'] = app(CurrencyService::class)->formatWithDisplay($cents, $currency, $date);
+        $data['amount'] = $currencyService->formatMajorAmount($minorAmount, $currency);
+        $data['currency'] = $currency;
+        $data['display'] = $currencyService->formatMinorUnits($minorAmount, $currency);
 
         return $data;
     }

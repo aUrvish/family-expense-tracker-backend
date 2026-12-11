@@ -109,8 +109,18 @@ class RecurringTransactionController extends Controller
             $validated = $validator->validated();
             $user = $request->user();
 
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
+
+            if (isset($validated['amount']) && ! $currencyService->hasValidPrecision($request->input('amount'), $currency)) {
+                $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
+
+                return $this->errorResponse(__('Validation failed.'), 422, [
+                    'amount' => [$decimals === 0
+                        ? __('The :attribute must be a whole number for :currency.', ['attribute' => 'amount', 'currency' => $currency])
+                        : __('The :attribute may not have more than :decimals decimal places for :currency.', ['attribute' => 'amount', 'decimals' => $decimals, 'currency' => $currency])],
+                ]);
+            }
 
             // Update existing recurring template
             if (! empty($validated['id'])) {
@@ -153,8 +163,7 @@ class RecurringTransactionController extends Controller
                 }
 
                 if (isset($validated['amount'])) {
-                    $dateForConversion = isset($updateData['start_date']) ? Carbon::parse($updateData['start_date']) : Carbon::parse($recurring->start_date);
-                    $updateData['amount'] = $currencyService->convertToBaseAmount((float) $validated['amount'], $currency, $dateForConversion);
+                    $updateData['amount'] = $currencyService->toMinorUnits($validated['amount'], $currency);
                 }
 
                 if (isset($validated['frequency'])) {
@@ -209,16 +218,15 @@ class RecurringTransactionController extends Controller
 
             $startDate = Carbon::parse($validated['start_date'])->toDateString();
             $endDate = ! empty($validated['end_date']) ? Carbon::parse($validated['end_date'])->toDateString() : null;
-            $rawAmount = (float) $validated['amount'];
-            $baseAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, Carbon::parse($startDate));
+            $minorAmount = $currencyService->toMinorUnits($validated['amount'], $currency);
 
-            $recurring = DB::transaction(function () use ($familyId, $user, $validated, $baseAmount, $startDate, $endDate) {
+            $recurring = DB::transaction(function () use ($familyId, $user, $validated, $minorAmount, $startDate, $endDate) {
                 $recurring = RecurringTransaction::create([
                     'family_id' => $familyId,
                     'user_id' => $user->id,
                     'category_id' => $validated['category_id'],
                     'type' => $validated['type'],
-                    'amount' => $baseAmount,
+                    'amount' => $minorAmount,
                     'frequency' => $validated['frequency'],
                     'interval' => $validated['interval'] ?? 1,
                     'start_date' => $startDate,
@@ -370,13 +378,14 @@ class RecurringTransactionController extends Controller
      */
     protected function formatRecurring(RecurringTransaction $recurring): array
     {
-        $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+        $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
         $currencyService = app(CurrencyService::class);
-        $date = Carbon::parse($recurring->start_date ?? now());
-        $cents = (int) round((float) $recurring->amount * 100);
+        $minorAmount = (int) $recurring->amount;
 
         $data = $recurring->toArray();
-        $data['display'] = $currencyService->formatWithDisplay($cents, $currency, $date);
+        $data['amount'] = $currencyService->formatMajorAmount($minorAmount, $currency);
+        $data['currency'] = $currency;
+        $data['display'] = $currencyService->formatMinorUnits($minorAmount, $currency);
 
         return $data;
     }

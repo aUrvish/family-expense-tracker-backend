@@ -28,41 +28,35 @@ class DashboardController extends Controller
             }
 
             $user = $request->user();
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
-            $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
 
             $month = $request->integer('month', now()->month);
             $year = $request->integer('year', now()->year);
             $monthName = Carbon::createFromDate($year, $month, 1)->format('F');
 
-            // Helper to convert transactions by their individual transaction dates
-            $convertTransactionsTotal = function ($txs) use ($currencyService, $currency, $decimals): array {
-                $totalCents = 0;
+            $sumTransactions = function ($txs) use ($currencyService, $currency): array {
+                $totalMinor = 0;
                 foreach ($txs as $tx) {
-                    $c = (int) round(((float) $tx->amount) * 100);
-                    $txDate = $this->parseDate($tx->date);
-                    $totalCents += $currencyService->convert($c, $currency, $txDate);
+                    $totalMinor += (int) $tx->amount;
                 }
 
-                $units = round($totalCents / (10 ** $decimals), $decimals);
-
                 return [
-                    'amount' => $units,
-                    'cents' => $totalCents,
-                    'display' => $currencyService->formatConverted($totalCents, $currency),
+                    'amount' => $currencyService->toMajorUnits($totalMinor, $currency),
+                    'minor' => $totalMinor,
+                    'display' => $currencyService->formatMinorUnits($totalMinor, $currency),
                 ];
             };
 
-            // 1. Household shared spend for the given month (converting each on its date)
+            // 1. Household shared spend for the given month
             $householdTxs = Transaction::where('family_id', $familyId)
                 ->where('visibility', 'shared')
                 ->where('type', 'expense')
                 ->whereYear('date', $year)
                 ->whereMonth('date', $month)
-                ->get(['amount', 'date']);
+                ->get(['amount']);
 
-            $household = $convertTransactionsTotal($householdTxs);
+            $household = $sumTransactions($householdTxs);
 
             // 2. Household spend by member
             $membersSpend = [];
@@ -75,9 +69,9 @@ class DashboardController extends Controller
                     ->where('type', 'expense')
                     ->whereYear('date', $year)
                     ->whereMonth('date', $month)
-                    ->get(['amount', 'date']);
+                    ->get(['amount']);
 
-                $spend = $convertTransactionsTotal($memberTxs);
+                $spend = $sumTransactions($memberTxs);
                 $isCurrentUser = $member->id === $user->id;
 
                 $membersSpend[] = [
@@ -102,29 +96,28 @@ class DashboardController extends Controller
                 return $b['amount'] <=> $a['amount'];
             });
 
-            // 3. Personal spend for the current user (converting each on its date)
+            // 3. Personal spend for the current user
             $personalTxs = Transaction::where('family_id', $familyId)
                 ->where('user_id', $user->id)
                 ->where('visibility', 'personal')
                 ->where('type', 'expense')
                 ->whereYear('date', $year)
                 ->whereMonth('date', $month)
-                ->get(['amount', 'date']);
+                ->get(['amount']);
 
-            $personal = $convertTransactionsTotal($personalTxs);
+            $personal = $sumTransactions($personalTxs);
 
             // Helper to format a recent transaction
             $formatRecent = function ($tx) use ($currencyService, $currency): array {
-                $cents = (int) round((float) $tx->amount * 100);
-                $date = $tx->date ? $this->parseDate($tx->date) : now();
+                $minorAmount = (int) $tx->amount;
 
                 return [
                     'id' => $tx->id,
                     'type' => $tx->type,
                     'title' => $tx->note ?: ($tx->category?->name ?? ucfirst($tx->type)),
                     'note' => $tx->note,
-                    'amount' => (float) $tx->amount,
-                    'display' => $currencyService->formatWithDisplay($cents, $currency, $date),
+                    'amount' => $currencyService->toMajorUnits($minorAmount, $currency),
+                    'display' => $currencyService->formatMinorUnits($minorAmount, $currency),
                     'date' => $tx->date,
                     'created_at' => $tx->created_at,
                     'user_name' => $tx->user?->name,
@@ -161,17 +154,14 @@ class DashboardController extends Controller
             ];
 
             // 5. Household fixed budget summary (omitted when no budget is configured)
-            $totalBudgetBase = (float) Budget::where('family_id', $familyId)->sum('amount');
+            $totalBudgetMinor = (int) Budget::where('family_id', $familyId)->sum('amount');
 
-            if ($totalBudgetBase > 0) {
-                $budgetDate = Carbon::createFromDate($year, $month, 1)->endOfMonth();
-                $budgetCents = (int) round($totalBudgetBase * 100);
-                $convertedBudgetCents = $currencyService->convert($budgetCents, $currency, $budgetDate);
-                $totalBudget = round($convertedBudgetCents / (10 ** $decimals), $decimals);
-                $remaining = max(0.0, round($totalBudget - $household['amount'], $decimals));
-                $remainingCents = max(0, $convertedBudgetCents - $household['cents']);
-                $percentage = $totalBudget > 0 ? round(($household['amount'] / $totalBudget) * 100, 2) : 0.0;
-                $status = $household['amount'] > $totalBudget ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track');
+            if ($totalBudgetMinor > 0) {
+                $totalBudget = $currencyService->toMajorUnits($totalBudgetMinor, $currency);
+                $remainingMinor = max(0, $totalBudgetMinor - $household['minor']);
+                $remaining = $currencyService->toMajorUnits($remainingMinor, $currency);
+                $percentage = $totalBudgetMinor > 0 ? round(($household['minor'] / $totalBudgetMinor) * 100, 2) : 0.0;
+                $status = $household['minor'] > $totalBudgetMinor ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track');
 
                 $householdData['budget'] = [
                     'total_budget' => $totalBudget,
@@ -179,8 +169,8 @@ class DashboardController extends Controller
                     'percentage' => $percentage,
                     'status' => $status,
                     'display' => [
-                        'total_budget' => $currencyService->formatConverted($convertedBudgetCents, $currency),
-                        'remaining' => $currencyService->formatConverted($remainingCents, $currency),
+                        'total_budget' => $currencyService->formatMinorUnits($totalBudgetMinor, $currency),
+                        'remaining' => $currencyService->formatMinorUnits($remainingMinor, $currency),
                     ],
                 ];
             }

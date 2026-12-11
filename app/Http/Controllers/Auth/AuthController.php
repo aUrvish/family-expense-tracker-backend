@@ -55,12 +55,23 @@ class AuthController extends Controller
                 $input['email'] = strtolower(trim($input['email']));
             }
 
+            if (isset($input['currency']) && is_string($input['currency'])) {
+                $input['currency'] = strtoupper(trim($input['currency']));
+            }
+
             $validator = Validator::make($input, [
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'email', 'max:255'],
                 'password' => ['required', 'string', 'min:8', 'confirmed'],
                 'invite_code' => ['nullable', 'string', 'max:64'],
                 'family_name' => ['nullable', 'string', 'max:255'],
+                'currency' => [
+                    'nullable',
+                    'string',
+                    'max:3',
+                    'prohibits:invite_code',
+                    Rule::exists('currencies', 'code')->where('is_active', true),
+                ],
             ]);
 
             if ($validator->fails()) {
@@ -99,6 +110,7 @@ class AuthController extends Controller
                 } else {
                     $family = Family::create([
                         'name' => $data['family_name'] ?? $data['name']."'s Family",
+                        'currency' => $data['currency'] ?? 'USD',
                     ]);
 
                     $role = 'owner';

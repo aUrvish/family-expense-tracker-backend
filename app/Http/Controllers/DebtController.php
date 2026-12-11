@@ -157,9 +157,20 @@ class DebtController extends Controller
                 $status = $validated['status'] ?? ($debt->status ?? 'pending');
                 $categoryId = $validated['category_id'] ?? Category::where('slug', 'others')->value('id');
 
-                $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+                $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
                 $currencyService = app(CurrencyService::class);
-                $baseAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, $this->parseDate($date));
+
+                if (! $currencyService->hasValidPrecision($request->input('amount'), $currency)) {
+                    $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
+
+                    return $this->errorResponse(__('Validation failed.'), 422, [
+                        'amount' => [$decimals === 0
+                            ? __('The :attribute must be a whole number for :currency.', ['attribute' => 'amount', 'currency' => $currency])
+                            : __('The :attribute may not have more than :decimals decimal places for :currency.', ['attribute' => 'amount', 'decimals' => $decimals, 'currency' => $currency])],
+                    ]);
+                }
+
+                $minorAmount = $currencyService->toMinorUnits($validated['amount'], $currency);
 
                 // 1. Initial Transaction (Lent => expense, Borrowed => income)
                 $initialAction = $type === 'lent' ? 'Lent to' : 'Borrowed from';
@@ -172,7 +183,7 @@ class DebtController extends Controller
                         'user_id' => $debt->user_id ?? $user->id,
                         'category_id' => $categoryId,
                         'type' => $type === 'lent' ? 'expense' : 'income',
-                        'amount' => $baseAmount,
+                        'amount' => $minorAmount,
                         'date' => $date,
                         'note' => $initialNote,
                         'visibility' => $visibility,
@@ -195,7 +206,7 @@ class DebtController extends Controller
                             'user_id' => $debt->user_id ?? $user->id,
                             'category_id' => $categoryId,
                             'type' => $type === 'lent' ? 'income' : 'expense',
-                            'amount' => $baseAmount,
+                            'amount' => $minorAmount,
                             'date' => $settledDate,
                             'note' => $settleNote,
                             'visibility' => $visibility,
@@ -212,7 +223,7 @@ class DebtController extends Controller
                 $debt->fill([
                     'person_name' => $personName,
                     'type' => $type,
-                    'amount' => $baseAmount,
+                    'amount' => $minorAmount,
                     'date' => $date,
                     'due_date' => $dueDate,
                     'note' => $note,
@@ -292,8 +303,18 @@ class DebtController extends Controller
                 return $this->errorResponse(__('Validation error.'), 422, $validator->errors());
             }
 
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
+
+            if ($request->filled('amount') && ! $currencyService->hasValidPrecision($request->input('amount'), $currency)) {
+                $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
+
+                return $this->errorResponse(__('Validation failed.'), 422, [
+                    'amount' => [$decimals === 0
+                        ? __('The :attribute must be a whole number for :currency.', ['attribute' => 'amount', 'currency' => $currency])
+                        : __('The :attribute may not have more than :decimals decimal places for :currency.', ['attribute' => 'amount', 'decimals' => $decimals, 'currency' => $currency])],
+                ]);
+            }
             $settleDate = $request->filled('date')
                 ? $this->parseDate($request->input('date'))
                 : now();
@@ -316,27 +337,25 @@ class DebtController extends Controller
                     );
                 }
 
-                // Cent-based integer math for financial precision under lock
-                $totalCents = (int) round((float) $debt->amount * 100);
-                $settledCents = (int) round((float) $debt->settled_amount * 100);
-                $remainingCents = max(0, $totalCents - $settledCents);
-                $remainingAmount = round($remainingCents / 100, 2);
+                // Minor-unit integer math for financial precision under lock
+                $totalMinor = (int) $debt->amount;
+                $settledMinor = (int) $debt->settled_amount;
+                $remainingMinor = max(0, $totalMinor - $settledMinor);
 
-                if ($remainingCents <= 0) {
+                if ($remainingMinor <= 0) {
                     return $this->errorResponse(__('This debt is already settled.'), 422);
                 }
 
                 if ($request->filled('amount')) {
-                    $rawAmount = (float) $request->input('amount');
-                    $baseSettleAmount = $currencyService->convertToBaseAmount($rawAmount, $currency, $settleDate);
-                    $settleCents = (int) round($baseSettleAmount * 100);
+                    $settleMinor = $currencyService->toMinorUnits($request->input('amount'), $currency);
 
-                    if ($settleCents > $remainingCents) {
-                        return $this->errorResponse(__('Settlement amount cannot exceed remaining balance of :amount.', ['amount' => $remainingAmount]), 422);
+                    if ($settleMinor > $remainingMinor) {
+                        $remainingFormatted = $currencyService->formatMajorAmount($remainingMinor, $currency);
+
+                        return $this->errorResponse(__('Settlement amount cannot exceed remaining balance of :amount.', ['amount' => $remainingFormatted]), 422);
                     }
                 } else {
-                    $baseSettleAmount = $remainingAmount;
-                    $settleCents = $remainingCents;
+                    $settleMinor = $remainingMinor;
                 }
 
                 $categoryId = $debt->transaction?->category_id ?? Category::where('slug', 'others')->value('id');
@@ -357,7 +376,7 @@ class DebtController extends Controller
                     'user_id' => $user->id,
                     'category_id' => $categoryId,
                     'type' => $settleTxType,
-                    'amount' => $baseSettleAmount,
+                    'amount' => $settleMinor,
                     'date' => $settleDate->toDateString(),
                     'note' => $settleTxNote,
                     'visibility' => $debt->visibility,
@@ -367,17 +386,16 @@ class DebtController extends Controller
                     'debt_id' => $debt->id,
                     'transaction_id' => $settlementTx->id,
                     'user_id' => $user->id,
-                    'amount' => $baseSettleAmount,
+                    'amount' => $settleMinor,
                     'date' => $settleDate->toDateString(),
                     'note' => $settleTxNote,
                 ]);
 
-                $newSettledCents = $settledCents + $settleCents;
-                $newSettled = round($newSettledCents / 100, 2);
-                $isFull = ($newSettledCents >= $totalCents);
+                $newSettledMinor = $settledMinor + $settleMinor;
+                $isFull = ($newSettledMinor >= $totalMinor);
 
                 $debt->update([
-                    'settled_amount' => $newSettled,
+                    'settled_amount' => $newSettledMinor,
                     'status' => $isFull ? 'settled' : 'partially_settled',
                     'settled_at' => $isFull ? $settleDate : null,
                     'settlement_transaction_id' => $settlementTx->id,
@@ -491,39 +509,49 @@ class DebtController extends Controller
      */
     protected function formatDebt(Debt $debt): array
     {
-        $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+        $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
         $currencyService = app(CurrencyService::class);
 
-        // Helper to format any model amount and date into currency display metadata
-        $format = function ($amount, $date) use ($currencyService, $currency): array {
-            $cents = (int) round(((float) $amount) * 100);
-
-            return $currencyService->formatWithDisplay($cents, $currency, $this->parseDate($date ?? now()));
-        };
-
         $data = $debt->toArray();
-        $debtDate = $debt->date ?? now();
-        $data['settled_amount'] = (float) $debt->settled_amount;
-        $data['remaining_amount'] = (float) $debt->remaining_amount;
+        $amountMinor = (int) $debt->amount;
+        $settledMinor = (int) $debt->settled_amount;
+        $remainingMinor = (int) $debt->remaining_amount;
 
-        $data['display'] = $format($debt->amount, $debtDate);
-        $data['display']['settled'] = $format($debt->settled_amount, $debtDate);
-        $data['display']['remaining'] = $format($debt->remaining_amount, $debtDate);
+        $data['amount'] = $currencyService->formatMajorAmount($amountMinor, $currency);
+        $data['currency'] = $currency;
+        $data['settled_amount'] = $currencyService->toMajorUnits($settledMinor, $currency);
+        $data['remaining_amount'] = $currencyService->toMajorUnits($remainingMinor, $currency);
+
+        $data['display'] = $currencyService->formatMinorUnits($amountMinor, $currency);
+        $data['display']['settled'] = $currencyService->formatMinorUnits($settledMinor, $currency);
+        $data['display']['remaining'] = $currencyService->formatMinorUnits($remainingMinor, $currency);
 
         if ($debt->relationLoaded('transaction') && $debt->transaction) {
-            $data['transaction']['display'] = $format($debt->transaction->amount, $debt->transaction->date);
+            $txMinor = (int) $debt->transaction->amount;
+            $data['transaction']['amount'] = $currencyService->formatMajorAmount($txMinor, $currency);
+            $data['transaction']['currency'] = $currency;
+            $data['transaction']['display'] = $currencyService->formatMinorUnits($txMinor, $currency);
         }
 
         if ($debt->relationLoaded('settlementTransaction') && $debt->settlementTransaction) {
-            $data['settlement_transaction']['display'] = $format($debt->settlementTransaction->amount, $debt->settlementTransaction->date);
+            $stxMinor = (int) $debt->settlementTransaction->amount;
+            $data['settlement_transaction']['amount'] = $currencyService->formatMajorAmount($stxMinor, $currency);
+            $data['settlement_transaction']['currency'] = $currency;
+            $data['settlement_transaction']['display'] = $currencyService->formatMinorUnits($stxMinor, $currency);
         }
 
         if ($debt->relationLoaded('settlements') && $debt->settlements) {
-            $data['settlements'] = $debt->settlements->map(function ($settlement) use ($format) {
+            $data['settlements'] = $debt->settlements->map(function ($settlement) use ($currencyService, $currency) {
                 $sData = $settlement->toArray();
-                $sData['display'] = $format($settlement->amount, $settlement->date);
+                $sMinor = (int) $settlement->amount;
+                $sData['amount'] = $currencyService->formatMajorAmount($sMinor, $currency);
+                $sData['currency'] = $currency;
+                $sData['display'] = $currencyService->formatMinorUnits($sMinor, $currency);
                 if ($settlement->relationLoaded('transaction') && $settlement->transaction) {
-                    $sData['transaction']['display'] = $format($settlement->transaction->amount, $settlement->transaction->date);
+                    $stMinor = (int) $settlement->transaction->amount;
+                    $sData['transaction']['amount'] = $currencyService->formatMajorAmount($stMinor, $currency);
+                    $sData['transaction']['currency'] = $currency;
+                    $sData['transaction']['display'] = $currencyService->formatMinorUnits($stMinor, $currency);
                 }
 
                 return $sData;

@@ -30,9 +30,8 @@ class ReportController extends Controller
             $scope = $request->input('scope', 'household');
             $isPersonal = $scope === 'personal';
 
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
-            $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
 
             // 1. Base query for active household / personal expenses
             $baseQuery = Transaction::where('family_id', $familyId)
@@ -51,15 +50,14 @@ class ReportController extends Controller
                 ->with('category')
                 ->get();
 
-            $totalConvertedCents = 0;
+            $totalMinor = 0;
             $categoryGroups = [];
-            $weeklyCents = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
+            $weeklyMinor = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
 
             foreach ($transactions as $tx) {
-                $cents = (int) round(((float) $tx->amount) * 100);
-                $txDate = Carbon::parse($tx->date);
-                $convertedCents = $currencyService->convert($cents, $currency, $txDate);
-                $totalConvertedCents += $convertedCents;
+                $minorAmount = (int) $tx->amount;
+                $txDate = $this->parseDate($tx->date);
+                $totalMinor += $minorAmount;
 
                 // Category grouping
                 $category = $tx->category;
@@ -70,20 +68,20 @@ class ReportController extends Controller
                         'name' => $category?->name ?? 'Other',
                         'slug' => $category?->slug ?? 'other',
                         'color' => $category?->color ?? '#6B7280',
-                        'cents' => 0,
+                        'minor' => 0,
                     ];
                 }
-                $categoryGroups[$categoryId]['cents'] += $convertedCents;
+                $categoryGroups[$categoryId]['minor'] += $minorAmount;
 
                 // Weekly bucket (Week 1: 1-7, Week 2: 8-14, Week 3: 15-21, Week 4: 22+)
                 $day = $txDate->day;
                 $weekIndex = $day <= 7 ? 1 : ($day <= 14 ? 2 : ($day <= 21 ? 3 : 4));
-                $weeklyCents[$weekIndex] += $convertedCents;
+                $weeklyMinor[$weekIndex] += $minorAmount;
             }
 
             // 3. Category distribution
-            $byCategory = collect($categoryGroups)->map(function ($cat) use ($totalConvertedCents, $currencyService, $currency, $decimals) {
-                $amount = round($cat['cents'] / (10 ** $decimals), $decimals);
+            $byCategory = collect($categoryGroups)->map(function ($cat) use ($totalMinor, $currencyService, $currency) {
+                $amount = $currencyService->toMajorUnits($cat['minor'], $currency);
 
                 return [
                     'id' => $cat['id'],
@@ -91,37 +89,33 @@ class ReportController extends Controller
                     'slug' => $cat['slug'],
                     'color' => $cat['color'],
                     'amount' => $amount,
-                    'display' => $currencyService->formatConverted($cat['cents'], $currency),
-                    'percentage' => $totalConvertedCents > 0 ? round(($cat['cents'] / $totalConvertedCents) * 100, 2) : 0.0,
+                    'display' => $currencyService->formatMinorUnits($cat['minor'], $currency),
+                    'percentage' => $totalMinor > 0 ? round(($cat['minor'] / $totalMinor) * 100, 2) : 0.0,
                 ];
             })->sortByDesc('amount')->values()->all();
 
             // 4. Weekly breakdown
             $weeklyBreakdown = [
-                ['label' => 'Week 1', 'percentage' => $totalConvertedCents > 0 ? round(($weeklyCents[1] / $totalConvertedCents) * 100, 2) : 0.0],
-                ['label' => 'Week 2', 'percentage' => $totalConvertedCents > 0 ? round(($weeklyCents[2] / $totalConvertedCents) * 100, 2) : 0.0],
-                ['label' => 'Week 3', 'percentage' => $totalConvertedCents > 0 ? round(($weeklyCents[3] / $totalConvertedCents) * 100, 2) : 0.0],
-                ['label' => 'Week 4', 'percentage' => $totalConvertedCents > 0 ? round(($weeklyCents[4] / $totalConvertedCents) * 100, 2) : 0.0],
+                ['label' => 'Week 1', 'percentage' => $totalMinor > 0 ? round(($weeklyMinor[1] / $totalMinor) * 100, 2) : 0.0],
+                ['label' => 'Week 2', 'percentage' => $totalMinor > 0 ? round(($weeklyMinor[2] / $totalMinor) * 100, 2) : 0.0],
+                ['label' => 'Week 3', 'percentage' => $totalMinor > 0 ? round(($weeklyMinor[3] / $totalMinor) * 100, 2) : 0.0],
+                ['label' => 'Week 4', 'percentage' => $totalMinor > 0 ? round(($weeklyMinor[4] / $totalMinor) * 100, 2) : 0.0],
             ];
 
             // 5. Previous month comparison
             $prevDate = Carbon::createFromDate($year, $month, 1)->subMonth();
-            $prevTransactions = (clone $baseQuery)
+            $prevMinor = (int) (clone $baseQuery)
                 ->whereYear('date', $prevDate->year)
                 ->whereMonth('date', $prevDate->month)
-                ->get();
-
-            $prevCents = $prevTransactions->sum(function ($tx) use ($currencyService, $currency) {
-                return $currencyService->convert((int) round(((float) $tx->amount) * 100), $currency, Carbon::parse($tx->date));
-            });
+                ->sum('amount');
 
             $comparison = [
                 'previous_month' => $prevDate->format('F'),
-                'previous_total' => round($prevCents / (10 ** $decimals), $decimals),
-                'display' => $currencyService->formatConverted($prevCents, $currency),
+                'previous_total' => $currencyService->toMajorUnits($prevMinor, $currency),
+                'display' => $currencyService->formatMinorUnits($prevMinor, $currency),
             ];
 
-            $totalSpend = round($totalConvertedCents / (10 ** $decimals), $decimals);
+            $totalSpend = $currencyService->toMajorUnits($totalMinor, $currency);
 
             return $this->successResponse([
                 'month' => Carbon::createFromDate($year, $month, 1)->format('F'),
@@ -129,7 +123,7 @@ class ReportController extends Controller
                 'scope' => $isPersonal ? 'personal' : 'household',
                 'currency' => $currency,
                 'total_spend' => $totalSpend,
-                'display' => $currencyService->formatConverted($totalConvertedCents, $currency),
+                'display' => $currencyService->formatMinorUnits($totalMinor, $currency),
                 'comparison' => $comparison,
                 'weekly_breakdown' => $weeklyBreakdown,
                 'by_category' => $byCategory,
@@ -174,10 +168,8 @@ class ReportController extends Controller
 
             $transactions = $query->get();
 
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
-            $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
-            $baseCurrency = strtoupper((string) config('app.base_currency', 'USD'));
 
             $fileName = "report-{$monthName}-{$year}.csv";
 
@@ -186,7 +178,7 @@ class ReportController extends Controller
                 'Content-Disposition' => "attachment; filename=\"{$fileName}\"",
             ];
 
-            $callback = function () use ($transactions, $currencyService, $currency, $decimals, $baseCurrency) {
+            $callback = function () use ($transactions, $currencyService, $currency) {
                 $file = fopen('php://output', 'w');
                 fputcsv($file, [
                     'ID',
@@ -196,28 +188,23 @@ class ReportController extends Controller
                     'Amount',
                     'Currency',
                     'Formatted',
-                    'Base Amount',
-                    'Base Currency',
                     'Note',
                     'Visibility',
                     'User',
                 ]);
 
                 foreach ($transactions as $tx) {
-                    $cents = (int) round(((float) $tx->amount) * 100);
-                    $display = $currencyService->formatWithDisplay($cents, $currency, Carbon::parse($tx->date));
-                    $convertedAmount = round($display['amount_cents'] / (10 ** $decimals), $decimals);
+                    $minorAmount = (int) $tx->amount;
+                    $display = $currencyService->formatMinorUnits($minorAmount, $currency);
 
                     fputcsv($file, [
                         $tx->id,
                         $tx->date,
                         $tx->category?->name ?? 'Expense',
                         $tx->type,
-                        $convertedAmount,
+                        $currencyService->formatMajorAmount($minorAmount, $currency),
                         $currency,
                         $display['formatted'],
-                        $tx->amount,
-                        $baseCurrency,
                         $tx->note ?? '',
                         $tx->visibility,
                         $tx->user?->name ?? '',

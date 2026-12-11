@@ -17,7 +17,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->foreignId('category_id')->constrained('categories')->cascadeOnDelete();
             $table->string('type', 20); // 'expense' or 'income'
-            $table->decimal('amount', 12, 2); // Base USD amount
+            $table->bigInteger('amount');
             $table->string('frequency', 20); // 'daily', 'weekly', 'monthly', 'yearly'
             $table->unsignedInteger('interval')->default(1);
             $table->date('start_date');

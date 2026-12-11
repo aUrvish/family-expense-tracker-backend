@@ -17,7 +17,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->foreignId('category_id')->constrained('categories')->cascadeOnDelete();
             $table->string('type', 20); // 'expense' or 'income'
-            $table->decimal('amount', 12, 2);
+            $table->bigInteger('amount');
             $table->date('date');
             $table->string('note')->nullable();
             $table->string('payment_method', 50)->nullable();

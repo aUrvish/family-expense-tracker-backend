@@ -92,7 +92,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
 
         $this->assertDatabaseHas('debt_settlements', [
             'debt_id' => $debtId,
-            'amount' => '40.00',
+            'amount' => 4000,
             'note' => 'First partial repayment',
         ]);
 
@@ -100,7 +100,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
         $this->assertDatabaseHas('transactions', [
             'family_id' => $this->family->id,
             'type' => 'income',
-            'amount' => '40.00',
+            'amount' => 4000,
         ]);
 
         // 3. Validation: attempting to settle more than remaining ($65 > $60) fails
@@ -244,7 +244,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
         // First transaction is created immediately when start_date <= today
         $this->assertDatabaseHas('transactions', [
             'recurring_transaction_id' => $recurringId,
-            'amount' => '19.99',
+            'amount' => 1999,
             'date' => $today,
         ]);
 
@@ -255,7 +255,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
         // One transaction created for today
         $this->assertDatabaseHas('transactions', [
             'recurring_transaction_id' => $recurringId,
-            'amount' => '19.99',
+            'amount' => 1999,
             'date' => $today,
         ]);
 
@@ -471,8 +471,8 @@ class FamilyFinanceEnhancementsTest extends TestCase
             'user_id' => $this->user->id,
             'person_name' => 'David',
             'type' => 'lent',
-            'amount' => 100.00,
-            'settled_amount' => 0.00,
+            'amount' => 10000,
+            'settled_amount' => 0,
             'date' => now()->toDateString(),
             'status' => 'pending',
             'visibility' => 'shared',
@@ -785,16 +785,16 @@ class FamilyFinanceEnhancementsTest extends TestCase
             'user_id' => $this->user->id,
             'person_name' => 'Frank',
             'type' => 'lent',
-            'amount' => 200.00,
+            'amount' => 20000,
             'settled_amount' => null,
             'date' => now()->toDateString(),
             'status' => 'settled',
             'visibility' => 'shared',
         ]);
 
-        // Model attribute / accessor level assertions
-        $this->assertSame(0.0, (float) $legacySettledDebt->remaining_amount);
-        $this->assertSame(200.0, (float) $legacySettledDebt->settled_amount);
+        // Model attribute / accessor level assertions (stored in minor units)
+        $this->assertSame(0, $legacySettledDebt->remaining_amount);
+        $this->assertSame(20000, $legacySettledDebt->settled_amount);
 
         // API endpoint GET /api/debt/{id} returns 0 remaining and full settled amount
         $showResponse = $this->withToken($this->token)

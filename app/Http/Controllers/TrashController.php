@@ -8,7 +8,6 @@ use App\Models\DebtSettlement;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,13 +28,11 @@ class TrashController extends Controller
             }
 
             $user = $request->user();
-            $currency = tenant('currency') ?: config('app.base_currency', 'USD');
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
 
-            $format = function ($amount, $date) use ($currencyService, $currency): array {
-                $cents = (int) round(((float) $amount) * 100);
-
-                return $currencyService->formatWithDisplay($cents, $currency, Carbon::parse($date ?? now()));
+            $format = function (int $minorAmount) use ($currencyService, $currency): array {
+                return $currencyService->formatMinorUnits($minorAmount, $currency);
             };
 
             // 1. Trashed Transactions (strictly scoped to visible records)
@@ -90,16 +87,21 @@ class TrashController extends Controller
                 }
             }
 
-            $transactions = $transactionsQuery->get()->map(function (Transaction $tx) use ($format) {
+            $transactions = $transactionsQuery->get()->map(function (Transaction $tx) use ($format, $currencyService, $currency) {
                 $data = $tx->toArray();
-                $data['display'] = $format($tx->amount, $tx->date);
+                $data['amount'] = $currencyService->formatMajorAmount((int) $tx->amount, $currency);
+                $data['currency'] = $currency;
+                $data['display'] = $format((int) $tx->amount);
 
                 return $data;
             });
 
-            $debts = $debtsQuery->get()->map(function (Debt $debt) use ($format) {
+            $debts = $debtsQuery->get()->map(function (Debt $debt) use ($format, $currencyService, $currency) {
                 $data = $debt->toArray();
-                $data['display'] = $format($debt->amount, $debt->date);
+                $data['amount'] = $currencyService->formatMajorAmount((int) $debt->amount, $currency);
+                $data['settled_amount'] = $currencyService->formatMajorAmount((int) $debt->settled_amount, $currency);
+                $data['currency'] = $currency;
+                $data['display'] = $format((int) $debt->amount);
 
                 return $data;
             });
@@ -111,9 +113,11 @@ class TrashController extends Controller
                 return $data;
             });
 
-            $recurring = $recurringQuery->get()->map(function (RecurringTransaction $r) use ($format) {
+            $recurring = $recurringQuery->get()->map(function (RecurringTransaction $r) use ($format, $currencyService, $currency) {
                 $data = $r->toArray();
-                $data['display'] = $format($r->amount, $r->start_date);
+                $data['amount'] = $currencyService->formatMajorAmount((int) $r->amount, $currency);
+                $data['currency'] = $currency;
+                $data['display'] = $format((int) $r->amount);
 
                 return $data;
             });

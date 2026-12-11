@@ -109,7 +109,7 @@ class TransactionTest extends TestCase
             'user_id' => $user->id,
             'category_id' => $category->id,
             'type' => 'expense',
-            'amount' => 1500.50,
+            'amount' => 150050,
             'date' => '2026-11-13 00:00:00',
             'note' => 'Weekly grocery run',
             'payment_method' => 'card',
@@ -160,7 +160,7 @@ class TransactionTest extends TestCase
             'user_id' => $user->id,
             'category_id' => $category->id,
             'type' => 'income',
-            'amount' => 50000.00,
+            'amount' => 5000000,
             'note' => 'Monthly Salary',
         ]);
     }
@@ -226,7 +226,7 @@ class TransactionTest extends TestCase
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
-            'amount' => 750.00,
+            'amount' => 75000,
             'category_id' => $foodCategory->id,
             'note' => 'Updated note',
             'payment_method' => 'upi',
@@ -836,7 +836,7 @@ class TransactionTest extends TestCase
             'user_id' => $user->id,
             'category_id' => $category->id,
             'type' => 'expense',
-            'amount' => 15000.00,
+            'amount' => 1500000,
             'date' => '2026-11-01',
             'visibility' => 'shared',
             'note' => 'Apartment monthly rent',
