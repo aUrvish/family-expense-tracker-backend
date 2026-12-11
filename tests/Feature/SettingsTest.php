@@ -72,20 +72,9 @@ class SettingsTest extends TestCase
         $this->memberToken = $this->member->createToken('auth_token')->plainTextToken;
     }
 
-    public function test_currency_list_requires_authentication_and_family_header(): void
+    public function test_currency_list_returns_only_active_currencies_without_authentication(): void
     {
-        $this->getJson('/api/currency')->assertStatus(401);
-
-        $this->withToken($this->ownerToken)
-            ->getJson('/api/currency')
-            ->assertStatus(400);
-    }
-
-    public function test_currency_list_returns_only_active_currencies(): void
-    {
-        $response = $this->withToken($this->ownerToken)
-            ->withHeader('X-Family-Id', $this->family->id)
-            ->getJson('/api/currency');
+        $response = $this->getJson('/api/currency');
 
         $response->assertOk()
             ->assertJsonPath('status', true)
