@@ -190,4 +190,150 @@ class ReportTest extends TestCase
         $this->assertStringContainsString('Weekly milk & veg', $content);
         $this->assertStringContainsString('1250', $content);
     }
+
+    public function test_user_can_filter_report_categories_by_week(): void
+    {
+        $family = Family::create(['name' => 'Sharma Household']);
+        $user = User::create([
+            'name' => 'Anita',
+            'email' => 'anita.week@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $food = Category::create(['name' => 'Food', 'slug' => 'food-week', 'icon' => 'utensils', 'color' => '#FB923C']);
+        $bills = Category::create(['name' => 'Bills', 'slug' => 'bills-week', 'icon' => 'bolt', 'color' => '#10B981']);
+
+        // Week 2 expense (Food 100)
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $user->id,
+            'category_id' => $food->id,
+            'type' => 'expense',
+            'amount' => 10000,
+            'date' => '2026-12-10',
+            'visibility' => 'personal',
+        ]);
+
+        // Week 1 expense (Bills 300)
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $user->id,
+            'category_id' => $bills->id,
+            'type' => 'expense',
+            'amount' => 30000,
+            'date' => '2026-12-03',
+            'visibility' => 'personal',
+        ]);
+
+        // Filter Week 2 -> only Food 100 (100%), month total_spend stays 400
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/reports?month=12&year=2026&scope=personal&week=2')
+            ->assertOk()
+            ->assertJsonPath('data.total_spend', 400)
+            ->assertJsonCount(1, 'data.by_category')
+            ->assertJsonPath('data.by_category.0.name', 'Food')
+            ->assertJsonPath('data.by_category.0.amount', 100)
+            ->assertJsonPath('data.by_category.0.percentage', 100);
+
+        // Filter Week 4 (no expenses) -> empty by_category
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/reports?month=12&year=2026&scope=personal&week=4')
+            ->assertOk()
+            ->assertJsonPath('data.total_spend', 400)
+            ->assertJsonCount(0, 'data.by_category');
+
+        // Invalid week -> 422
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/reports?month=12&year=2026&week=5')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['week']);
+    }
+
+    public function test_personal_report_supports_visibility_filter_and_breakdown(): void
+    {
+        $family = Family::create(['name' => 'Sharma Household', 'currency' => 'INR']);
+
+        $anita = User::create([
+            'name' => 'Anita',
+            'email' => 'anita@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($anita->id, ['role' => 'owner']);
+        $token = $anita->createToken('auth_token')->plainTextToken;
+
+        $shopping = Category::create(['name' => 'Shopping', 'slug' => 'shopping', 'icon' => 'bag', 'color' => '#0F766E']);
+        $gifts = Category::create(['name' => 'Gifts', 'slug' => 'gifts', 'icon' => 'gift', 'color' => '#A21CAF']);
+        $food = Category::create(['name' => 'Food', 'slug' => 'food', 'icon' => 'utensils', 'color' => '#EA580C']);
+
+        // Visible to family: 100.00 (Week 2)
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'category_id' => $food->id,
+            'type' => 'expense',
+            'amount' => 10000,
+            'date' => '2026-12-10',
+            'visibility' => 'shared',
+        ]);
+
+        // Hidden from family: 300.00 (Week 2) + 550.00 (Week 3) = 850.00
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'category_id' => $gifts->id,
+            'type' => 'expense',
+            'amount' => 30000,
+            'date' => '2026-12-11',
+            'visibility' => 'personal',
+        ]);
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $anita->id,
+            'category_id' => $shopping->id,
+            'type' => 'expense',
+            'amount' => 55000,
+            'date' => '2026-12-16',
+            'visibility' => 'personal',
+        ]);
+
+        // All personal (default) -> 950.00 total with visibility_breakdown (100 visible, 850 hidden)
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/reports?month=12&year=2026&scope=personal')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'personal')
+            ->assertJsonPath('data.visibility', 'all')
+            ->assertJsonPath('data.total_spend', 950)
+            ->assertJsonPath('data.visibility_breakdown.visible.amount', 100)
+            ->assertJsonPath('data.visibility_breakdown.hidden.amount', 850)
+            ->assertJsonCount(3, 'data.by_category');
+
+        // Hidden from family -> 850.00 total, 2 categories (Shopping, Gifts), no visibility_breakdown
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/reports?month=12&year=2026&scope=personal&visibility=personal')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'personal')
+            ->assertJsonPath('data.visibility', 'personal')
+            ->assertJsonPath('data.total_spend', 850)
+            ->assertJsonMissingPath('data.visibility_breakdown')
+            ->assertJsonCount(2, 'data.by_category')
+            ->assertJsonPath('data.by_category.0.name', 'Shopping')
+            ->assertJsonPath('data.by_category.1.name', 'Gifts');
+
+        // Household -> unchanged (no visibility or visibility_breakdown)
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/reports?month=12&year=2026&scope=household')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'household')
+            ->assertJsonPath('data.total_spend', 100)
+            ->assertJsonMissingPath('data.visibility')
+            ->assertJsonMissingPath('data.visibility_breakdown');
+    }
 }

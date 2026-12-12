@@ -7,6 +7,7 @@ use App\Services\CurrencyService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -27,8 +28,21 @@ class ReportController extends Controller
             $user = $request->user();
             $month = $request->integer('month', now()->month);
             $year = $request->integer('year', now()->year);
+
+            $validator = Validator::make($request->all(), [
+                'scope' => ['nullable', 'string', 'in:household,personal'],
+                'visibility' => ['nullable', 'string', 'in:all,shared,personal'],
+                'week' => ['nullable', 'integer', 'between:1,4'],
+            ]);
+
+            if ($validator->fails()) {
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
+            }
+
             $scope = $request->input('scope', 'household');
             $isPersonal = $scope === 'personal';
+            $visibility = $isPersonal ? $request->input('visibility', 'all') : 'shared';
+            $week = $request->filled('week') ? $request->integer('week') : null;
 
             $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
@@ -39,6 +53,10 @@ class ReportController extends Controller
 
             if ($isPersonal) {
                 $baseQuery->where('user_id', $user->id);
+
+                if ($visibility !== 'all') {
+                    $baseQuery->where('visibility', $visibility);
+                }
             } else {
                 $baseQuery->where('visibility', 'shared');
             }
@@ -51,6 +69,9 @@ class ReportController extends Controller
                 ->get();
 
             $totalMinor = 0;
+            $visibleMinor = 0;
+            $hiddenMinor = 0;
+            $categoryTotalMinor = 0;
             $categoryGroups = [];
             $weeklyMinor = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
 
@@ -59,28 +80,39 @@ class ReportController extends Controller
                 $txDate = $this->parseDate($tx->date);
                 $totalMinor += $minorAmount;
 
-                // Category grouping
-                $category = $tx->category;
-                $categoryId = $category?->id ?? 0;
-                if (! isset($categoryGroups[$categoryId])) {
-                    $categoryGroups[$categoryId] = [
-                        'id' => $categoryId,
-                        'name' => $category?->name ?? 'Other',
-                        'slug' => $category?->slug ?? 'other',
-                        'color' => $category?->color ?? '#6B7280',
-                        'minor' => 0,
-                    ];
+                if ($isPersonal && $visibility === 'all') {
+                    if ($tx->visibility === 'personal') {
+                        $hiddenMinor += $minorAmount;
+                    } else {
+                        $visibleMinor += $minorAmount;
+                    }
                 }
-                $categoryGroups[$categoryId]['minor'] += $minorAmount;
 
                 // Weekly bucket (Week 1: 1-7, Week 2: 8-14, Week 3: 15-21, Week 4: 22+)
                 $day = $txDate->day;
                 $weekIndex = $day <= 7 ? 1 : ($day <= 14 ? 2 : ($day <= 21 ? 3 : 4));
                 $weeklyMinor[$weekIndex] += $minorAmount;
+
+                // Category grouping (filtered by week if selected)
+                if ($week === null || $weekIndex === $week) {
+                    $categoryTotalMinor += $minorAmount;
+                    $category = $tx->category;
+                    $categoryId = $category?->id ?? 0;
+                    if (! isset($categoryGroups[$categoryId])) {
+                        $categoryGroups[$categoryId] = [
+                            'id' => $categoryId,
+                            'name' => $category?->name ?? 'Other',
+                            'slug' => $category?->slug ?? 'other',
+                            'color' => $category?->color ?? '#6B7280',
+                            'minor' => 0,
+                        ];
+                    }
+                    $categoryGroups[$categoryId]['minor'] += $minorAmount;
+                }
             }
 
             // 3. Category distribution
-            $byCategory = collect($categoryGroups)->map(function ($cat) use ($totalMinor, $currencyService, $currency) {
+            $byCategory = collect($categoryGroups)->map(function ($cat) use ($categoryTotalMinor, $currencyService, $currency) {
                 $amount = $currencyService->toMajorUnits($cat['minor'], $currency);
 
                 return [
@@ -90,7 +122,7 @@ class ReportController extends Controller
                     'color' => $cat['color'],
                     'amount' => $amount,
                     'display' => $currencyService->formatMinorUnits($cat['minor'], $currency),
-                    'percentage' => $totalMinor > 0 ? round(($cat['minor'] / $totalMinor) * 100, 2) : 0.0,
+                    'percentage' => $categoryTotalMinor > 0 ? round(($cat['minor'] / $categoryTotalMinor) * 100, 2) : 0.0,
                 ];
             })->sortByDesc('amount')->values()->all();
 
@@ -117,7 +149,7 @@ class ReportController extends Controller
 
             $totalSpend = $currencyService->toMajorUnits($totalMinor, $currency);
 
-            return $this->successResponse([
+            $data = [
                 'month' => Carbon::createFromDate($year, $month, 1)->format('F'),
                 'year' => $year,
                 'scope' => $isPersonal ? 'personal' : 'household',
@@ -127,7 +159,28 @@ class ReportController extends Controller
                 'comparison' => $comparison,
                 'weekly_breakdown' => $weeklyBreakdown,
                 'by_category' => $byCategory,
-            ], __('Report retrieved successfully.'));
+            ];
+
+            if ($isPersonal) {
+                $data['visibility'] = $visibility;
+
+                if ($visibility === 'all') {
+                    $data['visibility_breakdown'] = [
+                        'visible' => [
+                            'amount' => $currencyService->toMajorUnits($visibleMinor, $currency),
+                            'display' => $currencyService->formatMinorUnits($visibleMinor, $currency),
+                            'percentage' => $totalMinor > 0 ? round(($visibleMinor / $totalMinor) * 100, 2) : 0.0,
+                        ],
+                        'hidden' => [
+                            'amount' => $currencyService->toMajorUnits($hiddenMinor, $currency),
+                            'display' => $currencyService->formatMinorUnits($hiddenMinor, $currency),
+                            'percentage' => $totalMinor > 0 ? round(($hiddenMinor / $totalMinor) * 100, 2) : 0.0,
+                        ],
+                    ];
+                }
+            }
+
+            return $this->successResponse($data, __('Report retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch report failed');
         }
@@ -148,8 +201,21 @@ class ReportController extends Controller
             $user = $request->user();
             $month = $request->integer('month', now()->month);
             $year = $request->integer('year', now()->year);
+
+            $validator = Validator::make($request->all(), [
+                'scope' => ['nullable', 'string', 'in:household,personal'],
+                'visibility' => ['nullable', 'string', 'in:all,shared,personal'],
+                'week' => ['nullable', 'integer', 'between:1,4'],
+            ]);
+
+            if ($validator->fails()) {
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
+            }
+
             $scope = $request->input('scope', 'household');
             $isPersonal = $scope === 'personal';
+            $visibility = $isPersonal ? $request->input('visibility', 'all') : 'shared';
+            $week = $request->filled('week') ? $request->integer('week') : null;
 
             $monthName = Carbon::createFromDate($year, $month, 1)->format('F');
 
@@ -162,6 +228,10 @@ class ReportController extends Controller
 
             if ($isPersonal) {
                 $query->where('user_id', $user->id);
+
+                if ($visibility !== 'all') {
+                    $query->where('visibility', $visibility);
+                }
             } else {
                 $query->where('visibility', 'shared');
             }

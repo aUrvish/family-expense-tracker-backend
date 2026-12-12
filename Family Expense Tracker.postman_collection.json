@@ -1218,10 +1218,22 @@
                   "key": "scope",
                   "value": "household",
                   "disabled": false
+                },
+                {
+                  "key": "visibility",
+                  "value": "all",
+                  "disabled": true,
+                  "description": "Optional visibility filter for personal scope: all, shared, or personal"
+                },
+                {
+                  "key": "week",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "Optional week of month (1-4) to filter by_category"
                 }
               ]
             },
-            "description": "scope may be household or personal."
+            "description": "scope may be household or personal. For personal scope, optional visibility may be all (default, includes visibility_breakdown), shared, or personal (hidden from family). Optional week (1-4) filters by_category to that week while keeping total_spend and weekly_breakdown for the full month."
           }
         },
         {
@@ -1263,10 +1275,16 @@
                   "key": "scope",
                   "value": "household",
                   "disabled": false
+                },
+                {
+                  "key": "visibility",
+                  "value": "all",
+                  "disabled": true,
+                  "description": "Optional visibility filter for personal scope: all, shared, or personal"
                 }
               ]
             },
-            "description": "Returns a downloadable CSV response. scope may be household or personal."
+            "description": "Returns a downloadable CSV response. scope may be household or personal. For personal scope, optional visibility may be all (default), shared, or personal."
           }
         }
       ]
