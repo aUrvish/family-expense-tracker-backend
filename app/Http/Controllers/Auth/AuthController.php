@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendFcmNotificationJob;
 use App\Mail\ResetPasswordCodeMail;
+use App\Models\DeviceToken;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
 use App\Models\User;
@@ -80,7 +82,9 @@ class AuthController extends Controller
 
             $data = $validator->validated();
 
-            $user = DB::transaction(function () use ($data) {
+            $joinedFamily = null;
+
+            $user = DB::transaction(function () use ($data, &$joinedFamily) {
                 $hasInviteCode = ! empty($data['invite_code']);
 
                 if (User::where('email', $data['email'])->exists()) {
@@ -106,6 +110,7 @@ class AuthController extends Controller
                     }
 
                     $family = Family::findOrFail($invitation->family_id);
+                    $joinedFamily = $family;
                     $role = 'member';
                 } else {
                     $family = Family::create([
@@ -126,6 +131,24 @@ class AuthController extends Controller
 
                 return $user;
             });
+
+            if ($joinedFamily) {
+                $ownerIds = $joinedFamily->users()
+                    ->wherePivot('role', 'owner')
+                    ->where('users.id', '!=', $user->id)
+                    ->pluck('users.id')
+                    ->all();
+
+                SendFcmNotificationJob::sendToUsers(
+                    $ownerIds,
+                    $joinedFamily->name,
+                    "{$user->name} joined {$joinedFamily->name}",
+                    [
+                        'type' => 'family_invite',
+                        'screen' => 'Family',
+                    ]
+                );
+            }
 
             return $this->successResponse([
                 'access_token' => $user->createToken('auth_token')->plainTextToken,
@@ -292,7 +315,16 @@ class AuthController extends Controller
     public function logout(Request $request): JsonResponse
     {
         try {
-            $request->user()->currentAccessToken()?->delete();
+            $user = $request->user();
+            $fcmToken = $request->input('fcm_token') ?? $request->input('token');
+
+            if (is_string($fcmToken) && $fcmToken !== '') {
+                DeviceToken::where('user_id', $user->id)
+                    ->where('token', $fcmToken)
+                    ->delete();
+            }
+
+            $user->currentAccessToken()?->delete();
 
             return $this->successResponse(null, __('Logged out successfully.'));
         } catch (Throwable $e) {

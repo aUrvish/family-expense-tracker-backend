@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\SendFcmNotificationJob;
+use App\Models\Family;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use Carbon\Carbon;
@@ -78,6 +80,27 @@ class ProcessRecurringTransactionsCommand extends Command
                                 'visibility' => $recurring->visibility,
                             ]);
                             $generatedCount++;
+
+                            $recipientIds = [$recurring->user_id];
+
+                            if ($recurring->visibility === 'shared') {
+                                $family = Family::find($recurring->family_id);
+
+                                if ($family) {
+                                    $recipientIds = $family->users()->pluck('users.id')->all();
+                                }
+                            }
+
+                            $label = $recurring->note ?: 'Recurring '.ucfirst($recurring->type);
+                            SendFcmNotificationJob::sendToUsers(
+                                $recipientIds,
+                                'Recurring Transaction',
+                                "{$label} was automatically recorded",
+                                [
+                                    'type' => 'recurring',
+                                    'screen' => 'RecurringTransactions',
+                                ]
+                            );
                         } catch (UniqueConstraintViolationException) {
                             $skippedCount++;
                         }

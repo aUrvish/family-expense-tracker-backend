@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendFcmNotificationJob;
+use App\Models\Budget;
+use App\Models\Family;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
 use Illuminate\Http\JsonResponse;
@@ -169,8 +172,11 @@ class TransactionController extends Controller
                     'visibility' => $validated['visibility'] ?? $transaction->visibility,
                 ]);
 
+                $updated = $transaction->fresh()->load(['category', 'user']);
+                $this->notifyBudgetThresholdIfNeeded($updated, $familyId);
+
                 return $this->successResponse(
-                    $this->formatTransaction($transaction->fresh()->load(['category', 'user'])),
+                    $this->formatTransaction($updated),
                     $validated['type'] === 'income' ? __('Income updated successfully.') : __('Expense updated successfully.'),
                     200
                 );
@@ -189,8 +195,16 @@ class TransactionController extends Controller
                 'visibility' => $validated['visibility'] ?? 'shared',
             ]);
 
+            $transaction->load(['category', 'user']);
+            $formatted = $this->formatTransaction($transaction);
+
+            if ($transaction->visibility === 'shared') {
+                $this->notifySharedTransaction($transaction, $formatted['display']['formatted'] ?? (string) $formatted['amount'], $familyId, $user->id);
+                $this->notifyBudgetThresholdIfNeeded($transaction, $familyId);
+            }
+
             return $this->successResponse(
-                $this->formatTransaction($transaction->load(['category', 'user'])),
+                $formatted,
                 $validated['type'] === 'income' ? __('Income added successfully.') : __('Expense added successfully.'),
                 201
             );
@@ -312,5 +326,106 @@ class TransactionController extends Controller
         $data['display'] = $currencyService->formatMinorUnits($minorAmount, $currency);
 
         return $data;
+    }
+
+    /**
+     * Notify other family members who opted into family spend alerts.
+     */
+    protected function notifySharedTransaction(Transaction $transaction, string $formattedAmount, string $familyId, int $creatorId): void
+    {
+        $family = Family::find($familyId);
+
+        if (! $family) {
+            return;
+        }
+
+        $recipientIds = $family->users()
+            ->where('users.id', '!=', $creatorId)
+            ->where('users.family_spend_alerts', true)
+            ->pluck('users.id')
+            ->all();
+
+        if ($recipientIds === []) {
+            return;
+        }
+
+        $actorName = $transaction->user?->name ?? 'A family member';
+        $categoryName = $transaction->category?->name ?? ucfirst($transaction->type);
+
+        SendFcmNotificationJob::sendToUsers(
+            $recipientIds,
+            $family->name,
+            "{$actorName} added {$formattedAmount} ({$categoryName})",
+            [
+                'type' => 'family_spend',
+                'screen' => 'TransactionDetail',
+                'transaction_id' => (string) $transaction->id,
+            ]
+        );
+    }
+
+    /**
+     * Notify family members when a shared expense pushes a category budget near or over its limit.
+     */
+    protected function notifyBudgetThresholdIfNeeded(Transaction $transaction, string $familyId): void
+    {
+        if ($transaction->type !== 'expense' || $transaction->visibility !== 'shared' || ! $transaction->category_id) {
+            return;
+        }
+
+        $budget = Budget::where('family_id', $familyId)
+            ->where('category_id', $transaction->category_id)
+            ->first();
+
+        if (! $budget || (int) $budget->amount <= 0) {
+            return;
+        }
+
+        $txDate = $this->parseDate($transaction->date);
+
+        $spentMinor = (int) Transaction::where('family_id', $familyId)
+            ->where('visibility', 'shared')
+            ->where('type', 'expense')
+            ->where('category_id', $transaction->category_id)
+            ->whereYear('date', $txDate->year)
+            ->whereMonth('date', $txDate->month)
+            ->sum('amount');
+
+        $budgetMinor = (int) $budget->amount;
+        $percentage = ($spentMinor / $budgetMinor) * 100;
+
+        if ($percentage < 90) {
+            return;
+        }
+
+        $family = Family::find($familyId);
+
+        if (! $family) {
+            return;
+        }
+
+        $recipientIds = $family->users()
+            ->where('users.budget_alerts', true)
+            ->pluck('users.id')
+            ->all();
+
+        if ($recipientIds === []) {
+            return;
+        }
+
+        $categoryName = $transaction->category?->name ?? 'Category';
+        $statusText = $spentMinor > $budgetMinor
+            ? "{$categoryName} budget exceeded (".round($percentage).'%)'
+            : "{$categoryName} budget reached ".round($percentage).'%';
+
+        SendFcmNotificationJob::sendToUsers(
+            $recipientIds,
+            'Budget Alert',
+            $statusText,
+            [
+                'type' => 'budget_alert',
+                'screen' => 'Budgets',
+            ]
+        );
     }
 }

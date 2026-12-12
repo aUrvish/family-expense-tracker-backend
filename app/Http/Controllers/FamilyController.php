@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendFcmNotificationJob;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
 use Illuminate\Http\JsonResponse;
@@ -115,6 +116,22 @@ class FamilyController extends Controller
 
                     return $family;
                 });
+
+                $ownerIds = $family->users()
+                    ->wherePivot('role', 'owner')
+                    ->where('users.id', '!=', $user->id)
+                    ->pluck('users.id')
+                    ->all();
+
+                SendFcmNotificationJob::sendToUsers(
+                    $ownerIds,
+                    $family->name,
+                    "{$user->name} joined {$family->name}",
+                    [
+                        'type' => 'family_invite',
+                        'screen' => 'Family',
+                    ]
+                );
 
                 return $this->successResponse([
                     'family' => [

@@ -72,12 +72,18 @@ class SettingsController extends Controller
 
             $validator = Validator::make($input, [
                 'currency' => [
-                    'required_without:language',
+                    'required_without_all:language,family_spend_alerts,budget_alerts',
                     'string',
                     'max:3',
                     Rule::exists('currencies', 'code')->where('is_active', true),
                 ],
-                'language' => ['required_without:currency', 'string', Rule::in($supportedLocales)],
+                'language' => [
+                    'required_without_all:currency,family_spend_alerts,budget_alerts',
+                    'string',
+                    Rule::in($supportedLocales),
+                ],
+                'family_spend_alerts' => ['sometimes', 'boolean'],
+                'budget_alerts' => ['sometimes', 'boolean'],
             ]);
 
             if ($validator->fails()) {
@@ -125,15 +131,31 @@ class SettingsController extends Controller
                 }
             }
 
-            // 3. Per-user language preference
+            // 3. Per-user language and notification preferences
+            $userUpdates = [];
+
             if (array_key_exists('language', $validated)) {
-                $user->update(['language' => $validated['language']]);
+                $userUpdates['language'] = $validated['language'];
                 App::setLocale($validated['language']);
+            }
+
+            if (array_key_exists('family_spend_alerts', $validated)) {
+                $userUpdates['family_spend_alerts'] = (bool) $validated['family_spend_alerts'];
+            }
+
+            if (array_key_exists('budget_alerts', $validated)) {
+                $userUpdates['budget_alerts'] = (bool) $validated['budget_alerts'];
+            }
+
+            if ($userUpdates !== []) {
+                $user->update($userUpdates);
             }
 
             return $this->successResponse([
                 'currency' => $family->effectiveCurrency(),
                 'language' => $user->language ?? 'en',
+                'family_spend_alerts' => (bool) ($user->family_spend_alerts ?? true),
+                'budget_alerts' => (bool) ($user->budget_alerts ?? true),
             ], __('Settings updated successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Update settings failed');

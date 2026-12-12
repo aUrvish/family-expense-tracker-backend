@@ -7,6 +7,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DebtController;
 use App\Http\Controllers\FamilyController;
 use App\Http\Controllers\FamilyInvitationController;
+use App\Http\Controllers\FcmTokenController;
 use App\Http\Controllers\RecurringTransactionController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingsController;
@@ -27,6 +28,8 @@ Route::controller(AuthController::class)
         Route::middleware('auth:sanctum')->group(function () {
             Route::post('/logout', 'logout')->name('logout');
             Route::post('/change-password', 'changePassword')->name('password.change');
+            Route::post('/fcm-token', [FcmTokenController::class, 'store'])->name('fcm-token.store');
+            Route::delete('/fcm-token', [FcmTokenController::class, 'destroy'])->name('fcm-token.destroy');
 
             Route::middleware(IdentifyFamily::class)->group(function () {
                 Route::get('/profile', 'profile')->name('profile.show');
