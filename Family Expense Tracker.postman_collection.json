@@ -381,6 +381,10 @@
               {
                 "key": "Accept",
                 "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -392,7 +396,11 @@
                 "logout"
               ]
             },
-            "description": "Revokes the current Sanctum access token."
+            "description": "Revokes the current Sanctum access token and optionally deletes the provided fcm_token (or token) from device_tokens.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fcm_token\": \"example-fcm-device-token\"\n}"
+            }
           }
         }
       ]
@@ -1715,10 +1723,75 @@
                 "settings"
               ]
             },
-            "description": "Update preferred language (per-user, one of en, hi, gu, zh, es, fr, ar, bn, pt, ru) and/or family currency (family owner only, allowed only before any financial records exist). At least one of currency or language is required.",
+            "description": "Update preferred language (per-user, one of en, hi, gu, zh, es, fr, ar, bn, pt, ru), notification preferences (family_spend_alerts, budget_alerts), and/or family currency (family owner only, allowed only before any financial records exist).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"currency\": \"USD\",\n  \"language\": \"en\"\n}"
+              "raw": "{\n  \"currency\": \"USD\",\n  \"language\": \"en\",\n  \"family_spend_alerts\": true,\n  \"budget_alerts\": true\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "Save FCM token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/fcm-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fcm-token"
+              ]
+            },
+            "description": "Registers or reassigns an FCM device token for the authenticated user.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"example-fcm-device-token\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete FCM token",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/fcm-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fcm-token"
+              ]
+            },
+            "description": "Deletes a specific FCM token (or all tokens for the authenticated user if token is omitted).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"example-fcm-device-token\"\n}"
             }
           }
         }

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendFcmNotificationJob;
 use App\Models\Category;
 use App\Models\Debt;
 use App\Models\DebtSettlement;
+use App\Models\Family;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
 use Illuminate\Http\JsonResponse;
@@ -239,6 +241,10 @@ class DebtController extends Controller
                     : ($isNew ? __('Borrowed record added successfully.') : __('Borrowed record updated successfully.'));
                 $statusCode = $isNew ? 201 : 200;
 
+                if ($visibility === 'shared') {
+                    $this->notifyFamilyDebt($familyId, $user->id, "{$user->name} recorded {$type}: {$personName}");
+                }
+
                 return $this->successResponse(
                     $this->formatDebt($debt->fresh(['user', 'transaction', 'settlementTransaction'])),
                     $message,
@@ -403,6 +409,10 @@ class DebtController extends Controller
 
                 $message = $isFull ? __('Debt settled successfully.') : __('Partial debt settlement recorded successfully.');
 
+                if ($debt->visibility === 'shared') {
+                    $this->notifyFamilyDebt($familyId, $user->id, "{$user->name} settled debt with {$debt->person_name}");
+                }
+
                 return $this->successResponse(
                     $this->formatDebt($debt->fresh(['user', 'transaction', 'settlementTransaction', 'settlements.transaction'])),
                     $message
@@ -559,5 +569,32 @@ class DebtController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Notify other family members about a shared debt creation, update, or settlement.
+     */
+    protected function notifyFamilyDebt(string $familyId, int $actorId, string $body): void
+    {
+        $family = Family::find($familyId);
+
+        if (! $family) {
+            return;
+        }
+
+        $recipientIds = $family->users()
+            ->where('users.id', '!=', $actorId)
+            ->pluck('users.id')
+            ->all();
+
+        SendFcmNotificationJob::sendToUsers(
+            $recipientIds,
+            $family->name,
+            $body,
+            [
+                'type' => 'credit_debit',
+                'screen' => 'CreditDebit',
+            ]
+        );
     }
 }

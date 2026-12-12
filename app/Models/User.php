@@ -24,6 +24,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $name
  * @property string $email
  * @property string $language
+ * @property bool $family_spend_alerts
+ * @property bool $budget_alerts
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $remember_token
@@ -33,7 +35,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property-read Collection<int, Transaction> $transactions
  * @property-read Collection<int, Debt> $debts
  */
-#[Fillable(['name', 'email', 'password', 'language'])]
+#[Fillable(['name', 'email', 'password', 'language', 'family_spend_alerts', 'budget_alerts'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -79,6 +81,8 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'family_spend_alerts' => 'boolean',
+            'budget_alerts' => 'boolean',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',
         ];
@@ -115,5 +119,15 @@ class User extends Authenticatable
     public function debts(): HasMany
     {
         return $this->hasMany(Debt::class);
+    }
+
+    /**
+     * Get the FCM device tokens registered for this user.
+     *
+     * @return HasMany<DeviceToken, $this>
+     */
+    public function deviceTokens(): HasMany
+    {
+        return $this->hasMany(DeviceToken::class);
     }
 }
