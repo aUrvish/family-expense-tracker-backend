@@ -537,7 +537,7 @@ class CacheManagementTest extends TestCase
             ])->assertStatus(201);
 
         // Current user ('You') is always first, remaining members sorted descending by amount
-        $this->actingAs($anita)
+        $firstResponse = $this->actingAs($anita)
             ->withHeader('X-Family-Id', $family->id)
             ->getJson('/api/dashboard?month=12&year=2026')
             ->assertOk()
@@ -547,6 +547,18 @@ class CacheManagementTest extends TestCase
             ->assertJsonPath('data.household.members.1.name', 'Rakesh')
             ->assertJsonPath('data.household.members.1.amount', 500)
             ->assertJsonPath('data.household.members.2.name', 'Meera')
-            ->assertJsonPath('data.household.members.2.amount', 250);
+            ->assertJsonPath('data.household.members.2.amount', 250)
+            ->assertJsonCount(3, 'data.household.recent_transactions')
+            ->assertJsonPath('data.household.recent_transactions.0.category.name', 'Food');
+
+        // Cached second response must be byte-for-byte identical (including recent_transactions)
+        $secondResponse = $this->actingAs($anita)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard?month=12&year=2026')
+            ->assertOk()
+            ->assertJsonCount(3, 'data.household.recent_transactions')
+            ->assertJsonPath('data.household.recent_transactions.0.category.name', 'Food');
+
+        $this->assertSame($firstResponse->json('data'), $secondResponse->json('data'));
     }
 }

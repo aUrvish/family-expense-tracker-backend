@@ -65,7 +65,7 @@ class BudgetController extends Controller
                     return [
                         'id' => $budget->id,
                         'category_id' => $budget->category_id,
-                        'category' => $budget->category,
+                        'category' => $budget->category?->toArray(),
                         'budget' => $currencyService->toMajorUnits($budgetMinor, $currency),
                         'spent' => $currencyService->toMajorUnits($spentMinor, $currency),
                         'remaining' => $currencyService->toMajorUnits($remainingMinor, $currency),
@@ -105,7 +105,7 @@ class BudgetController extends Controller
                             'remaining_budget' => $currencyService->formatMinorUnits($remainingMinor, $currency),
                         ],
                     ],
-                    'by_category' => $categories,
+                    'by_category' => $categories->values()->all(),
                 ];
             });
 

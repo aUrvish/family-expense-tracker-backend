@@ -122,7 +122,7 @@ class DashboardController extends Controller
                         'date' => $tx->date,
                         'created_at' => $tx->created_at,
                         'user_name' => $tx->user?->name,
-                        'category' => $tx->category,
+                        'category' => $tx->category?->toArray(),
                     ];
                 };
 
@@ -134,7 +134,9 @@ class DashboardController extends Controller
                     ->orderByDesc('id')
                     ->limit(10)
                     ->get()
-                    ->map($formatRecent);
+                    ->map($formatRecent)
+                    ->values()
+                    ->all();
 
                 $recentPersonalTransactions = Transaction::where('family_id', $familyId)
                     ->where('user_id', $user->id)
@@ -144,7 +146,9 @@ class DashboardController extends Controller
                     ->orderByDesc('id')
                     ->limit(10)
                     ->get()
-                    ->map($formatRecent);
+                    ->map($formatRecent)
+                    ->values()
+                    ->all();
 
                 $householdData = [
                     'total_spend' => $household['amount'],

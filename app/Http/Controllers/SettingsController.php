@@ -45,7 +45,7 @@ class SettingsController extends Controller
                 return Currency::active()
                     ->orderBy('name')
                     ->get(['code', 'name', 'symbol', 'decimal_places'])
-                    ->all();
+                    ->toArray();
             });
 
             return $this->successResponse([
