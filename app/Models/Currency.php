@@ -52,7 +52,15 @@ class Currency extends Model
     {
         $clear = static function (self $currency): void {
             Cache::forget('currencies:active');
-            Cache::forget("currency:{$currency->code}");
+
+            if ($currency->code) {
+                Cache::forget('currency:'.strtoupper(trim((string) $currency->code)));
+            }
+
+            $originalCode = $currency->getOriginal('code');
+            if ($originalCode && $originalCode !== $currency->code) {
+                Cache::forget('currency:'.strtoupper(trim((string) $originalCode)));
+            }
         };
 
         static::saved($clear);

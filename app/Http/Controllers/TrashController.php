@@ -8,6 +8,7 @@ use App\Models\DebtSettlement;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -203,7 +204,7 @@ class TrashController extends Controller
                 }
             });
 
-            self::bumpFamilyCache($familyId);
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Trash permanently emptied successfully.'));
         } catch (Throwable $e) {

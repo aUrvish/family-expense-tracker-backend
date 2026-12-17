@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,7 +50,7 @@ class ReportController extends Controller
             $currencyService = app(CurrencyService::class);
             $weekKey = $week ?? 'all';
             $userScopeKey = $isPersonal ? "u{$user->id}" : 'shared';
-            $cacheKey = $this->familyCacheKey($familyId, "reports:{$scope}:{$visibility}:{$userScopeKey}:{$year}-{$month}:w{$weekKey}");
+            $cacheKey = FamilyCache::key($familyId, "reports:{$scope}:{$visibility}:{$userScopeKey}:{$year}-{$month}:w{$weekKey}");
 
             $data = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($familyId, $user, $month, $year, $isPersonal, $visibility, $week, $currency, $currencyService): array {
                 // 1. Base query for active household / personal expenses

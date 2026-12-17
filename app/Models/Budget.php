@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Http\Controllers\Controller;
+use App\Services\FamilyCache;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -32,7 +32,7 @@ class Budget extends Model
     {
         $bump = static function (self $budget): void {
             if ($budget->family_id) {
-                Controller::bumpFamilyCache($budget->family_id);
+                FamilyCache::bump($budget->family_id);
             }
         };
 

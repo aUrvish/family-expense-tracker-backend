@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Budget;
 use App\Models\Category;
 use App\Models\Transaction;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -58,7 +59,7 @@ class CategoryController extends Controller
             };
 
             $categories = $familyId
-                ? Cache::remember($this->familyCacheKey($familyId, "categories:{$type}"), now()->addHour(), $fetchCategories)
+                ? Cache::remember(FamilyCache::key($familyId, "categories:{$type}"), now()->addHour(), $fetchCategories)
                 : $fetchCategories();
 
             return $this->successResponse($categories, __('Categories fetched successfully.'));
@@ -160,7 +161,7 @@ class CategoryController extends Controller
 
                 $data = $category->fresh()->toArray();
                 $data['is_system'] = false;
-                self::bumpFamilyCache($familyId);
+                FamilyCache::bump($familyId);
 
                 return $this->successResponse($data, __('Custom category updated successfully.'), 200);
             }
@@ -200,7 +201,7 @@ class CategoryController extends Controller
 
             $data = $category->toArray();
             $data['is_system'] = false;
-            self::bumpFamilyCache($familyId);
+            FamilyCache::bump($familyId);
 
             return $this->successResponse($data, __('Custom category created successfully.'), 201);
         } catch (Throwable $e) {
@@ -274,7 +275,7 @@ class CategoryController extends Controller
             }
 
             $category->delete();
-            self::bumpFamilyCache($familyId);
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Category deleted successfully.'));
         } catch (Throwable $e) {
@@ -318,7 +319,7 @@ class CategoryController extends Controller
             }
 
             $category->restore();
-            self::bumpFamilyCache($familyId);
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Category restored successfully.'));
         } catch (Throwable $e) {

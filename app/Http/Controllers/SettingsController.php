@@ -9,6 +9,7 @@ use App\Models\DebtSettlement;
 use App\Models\Family;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -132,7 +133,7 @@ class SettingsController extends Controller
                     }
 
                     $family->refresh();
-                    self::bumpFamilyCache($family->id);
+                    FamilyCache::bump($family->id);
                 }
             }
 

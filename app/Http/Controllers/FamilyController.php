@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\SendFcmNotificationJob;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -83,7 +84,7 @@ class FamilyController extends Controller
                     'name' => trim($data['name']),
                 ]);
 
-                self::bumpFamilyCache($family->id);
+                FamilyCache::bump($family->id);
 
                 return $this->successResponse([
                     'family' => [
@@ -120,7 +121,7 @@ class FamilyController extends Controller
                     return $family;
                 });
 
-                self::bumpFamilyCache($family->id);
+                FamilyCache::bump($family->id);
 
                 $ownerIds = $family->users()
                     ->wherePivot('role', 'owner')
@@ -185,7 +186,7 @@ class FamilyController extends Controller
             }
 
             $members = Cache::remember(
-                $this->familyCacheKey($family->id, 'members'),
+                FamilyCache::key($family->id, 'members'),
                 now()->addHour(),
                 function () use ($family) {
                     return $family->users()

@@ -7,6 +7,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CreditDebitService;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,7 +37,7 @@ class DashboardController extends Controller
             $year = $request->integer('year', now()->year);
             $monthName = Carbon::createFromDate($year, $month, 1)->format('F');
 
-            $cacheKey = $this->familyCacheKey($familyId, "dashboard:u{$user->id}:{$year}-{$month}");
+            $cacheKey = FamilyCache::key($familyId, "dashboard:u{$user->id}:{$year}-{$month}");
 
             $data = Cache::remember($cacheKey, now()->addMinutes(10), function () use ($familyId, $user, $currency, $currencyService, $month, $year, $monthName): array {
                 $formatSummary = function (int $totalMinor) use ($currencyService, $currency): array {

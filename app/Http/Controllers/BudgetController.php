@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Budget;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class BudgetController extends Controller
             $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
 
-            $cacheKey = $this->familyCacheKey($familyId, "budgets:{$year}-{$month}");
+            $cacheKey = FamilyCache::key($familyId, "budgets:{$year}-{$month}");
 
             $data = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($familyId, $month, $year, $currency, $currencyService): array {
                 // 1. Fetch fixed category budgets for active household (stored in family currency minor units)
@@ -175,7 +176,7 @@ class BudgetController extends Controller
                 ]);
 
                 $budgetData = $budget->fresh(['category'])->toArray();
-                self::bumpFamilyCache($familyId);
+                FamilyCache::bump($familyId);
                 $budgetData['amount'] = $currencyService->formatMajorAmount((int) $budget->amount, $currency);
                 $budgetData['currency'] = $currency;
                 $budgetData['display'] = $currencyService->formatMinorUnits((int) $budget->amount, $currency);
@@ -198,7 +199,7 @@ class BudgetController extends Controller
             );
 
             $budgetData = $budget->fresh(['category'])->toArray();
-            self::bumpFamilyCache($familyId);
+            FamilyCache::bump($familyId);
             $budgetData['amount'] = $currencyService->formatMajorAmount((int) $budget->amount, $currency);
             $budgetData['currency'] = $currency;
             $budgetData['display'] = $currencyService->formatMinorUnits((int) $budget->amount, $currency);
@@ -232,7 +233,7 @@ class BudgetController extends Controller
             }
 
             $budget->delete();
-            self::bumpFamilyCache($familyId);
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Budget deleted successfully.'));
         } catch (Throwable $e) {
