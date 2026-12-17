@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Currency;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Handles currency precision validation, minor-unit conversion (BIGINT storage), and UI formatting.
@@ -159,7 +160,17 @@ class CurrencyService
         $code = strtoupper(trim($code));
 
         if (! isset($this->currencyCache[$code])) {
-            $currency = Currency::where('code', $code)->first();
+            $cacheKey = "currency:{$code}";
+            $currency = Cache::get($cacheKey);
+
+            if (! $currency instanceof Currency) {
+                $currency = Currency::where('code', $code)->first();
+
+                if ($currency) {
+                    Cache::put($cacheKey, $currency, now()->addHours(24));
+                }
+            }
+
             if ($currency) {
                 $this->currencyCache[$code] = $currency;
             } else {

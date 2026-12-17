@@ -6,6 +6,7 @@ use App\Jobs\SendFcmNotificationJob;
 use App\Models\Family;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -47,7 +48,9 @@ class ProcessRecurringTransactionsCommand extends Command
 
         foreach ($dueRecurringIds as $recurringId) {
             try {
-                DB::transaction(function () use ($recurringId, $today, &$generatedCount, &$skippedCount) {
+                $generatedFamilyId = null;
+
+                DB::transaction(function () use ($recurringId, $today, &$generatedCount, &$skippedCount, &$generatedFamilyId) {
                     $recurring = RecurringTransaction::lockForUpdate()->find($recurringId);
 
                     if (! $recurring || $recurring->status !== 'active') {
@@ -80,6 +83,7 @@ class ProcessRecurringTransactionsCommand extends Command
                                 'visibility' => $recurring->visibility,
                             ]);
                             $generatedCount++;
+                            $generatedFamilyId = $recurring->family_id;
 
                             $recipientIds = [$recurring->user_id];
 
@@ -119,6 +123,10 @@ class ProcessRecurringTransactionsCommand extends Command
                         'status' => $isCompleted ? 'completed' : 'active',
                     ]);
                 });
+
+                if ($generatedFamilyId !== null) {
+                    FamilyCache::bump($generatedFamilyId);
+                }
             } catch (Throwable $e) {
                 Log::error("Failed processing recurring transaction [{$recurringId}]: ".$e->getMessage());
                 $this->error("Error processing recurring transaction ID {$recurringId}: {$e->getMessage()}");

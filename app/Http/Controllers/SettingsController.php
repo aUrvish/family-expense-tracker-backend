@@ -9,9 +9,11 @@ use App\Models\DebtSettlement;
 use App\Models\Family;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -39,9 +41,12 @@ class SettingsController extends Controller
     public function currencies(): JsonResponse
     {
         try {
-            $currencies = Currency::active()
-                ->orderBy('name')
-                ->get(['code', 'name', 'symbol', 'decimal_places']);
+            $currencies = Cache::remember('currencies:active', now()->addHours(24), function () {
+                return Currency::active()
+                    ->orderBy('name')
+                    ->get(['code', 'name', 'symbol', 'decimal_places'])
+                    ->all();
+            });
 
             return $this->successResponse([
                 'currencies' => $currencies,
@@ -128,6 +133,7 @@ class SettingsController extends Controller
                     }
 
                     $family->refresh();
+                    FamilyCache::bump($family->id);
                 }
             }
 

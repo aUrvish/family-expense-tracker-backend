@@ -7,6 +7,7 @@ use App\Models\Budget;
 use App\Models\Family;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -173,6 +174,7 @@ class TransactionController extends Controller
                 ]);
 
                 $updated = $transaction->fresh()->load(['category', 'user']);
+                FamilyCache::bump($familyId);
                 $this->notifyBudgetThresholdIfNeeded($updated, $familyId);
 
                 return $this->successResponse(
@@ -196,6 +198,7 @@ class TransactionController extends Controller
             ]);
 
             $transaction->load(['category', 'user']);
+            FamilyCache::bump($familyId);
             $formatted = $this->formatTransaction($transaction);
 
             if ($transaction->visibility === 'shared') {
@@ -269,6 +272,7 @@ class TransactionController extends Controller
 
             $type = $transaction->type;
             $transaction->delete();
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, $type === 'income' ? __('Income deleted successfully.') : __('Expense deleted successfully.'));
         } catch (Throwable $e) {
@@ -302,6 +306,7 @@ class TransactionController extends Controller
             }
 
             $transaction->restore();
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, $transaction->type === 'income' ? __('Income restored successfully.') : __('Expense restored successfully.'));
         } catch (Throwable $e) {

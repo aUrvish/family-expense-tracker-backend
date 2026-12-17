@@ -9,6 +9,7 @@ use App\Models\DeviceToken;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
 use App\Models\User;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Auth\Events\PasswordReset;
@@ -133,6 +134,8 @@ class AuthController extends Controller
             });
 
             if ($joinedFamily) {
+                FamilyCache::bump($joinedFamily->id);
+
                 $ownerIds = $joinedFamily->users()
                     ->wherePivot('role', 'owner')
                     ->where('users.id', '!=', $user->id)
@@ -281,6 +284,10 @@ class AuthController extends Controller
 
             if ($updates !== []) {
                 $currentUser->update($updates);
+
+                foreach ($currentUser->families()->pluck('families.id') as $memberFamilyId) {
+                    FamilyCache::bump((string) $memberFamilyId);
+                }
             }
 
             $updatedUser = $currentUser->fresh();

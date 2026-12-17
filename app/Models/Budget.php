@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\FamilyCache;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -23,6 +24,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Budget extends Model
 {
     use HasFactory;
+
+    /**
+     * Invalidate family cache whenever a budget is created, updated, or deleted.
+     */
+    protected static function booted(): void
+    {
+        $bump = static function (self $budget): void {
+            if ($budget->family_id) {
+                FamilyCache::bump($budget->family_id);
+            }
+        };
+
+        static::saved($bump);
+        static::deleted($bump);
+    }
 
     /**
      * Get the attributes that should be cast.

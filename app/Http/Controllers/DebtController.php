@@ -9,6 +9,7 @@ use App\Models\DebtSettlement;
 use App\Models\Family;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -141,7 +142,7 @@ class DebtController extends Controller
                 ]);
             }
 
-            return DB::transaction(function () use ($debt, $validated, $familyId, $user, $request) {
+            $response = DB::transaction(function () use ($debt, $validated, $familyId, $user, $request) {
                 $isNew = ! $debt->exists;
                 $type = $validated['type'];
                 $personName = $validated['person_name'];
@@ -251,6 +252,12 @@ class DebtController extends Controller
                     $statusCode
                 );
             });
+
+            if ($response->getStatusCode() < 400) {
+                FamilyCache::bump($familyId);
+            }
+
+            return $response;
         } catch (Throwable $e) {
             return $this->handleException($e, 'Save debt failed');
         }
@@ -325,7 +332,7 @@ class DebtController extends Controller
                 ? $this->parseDate($request->input('date'))
                 : now();
 
-            return DB::transaction(function () use ($id, $familyId, $user, $request, $currency, $currencyService, $settleDate) {
+            $response = DB::transaction(function () use ($id, $familyId, $user, $request, $currency, $currencyService, $settleDate) {
                 $debt = Debt::where('family_id', $familyId)->lockForUpdate()->find($id);
 
                 if (! $debt) {
@@ -418,6 +425,12 @@ class DebtController extends Controller
                     $message
                 );
             });
+
+            if ($response->getStatusCode() < 400) {
+                FamilyCache::bump($familyId);
+            }
+
+            return $response;
         } catch (Throwable $e) {
             return $this->handleException($e, 'Settle debt failed');
         }
@@ -465,6 +478,8 @@ class DebtController extends Controller
                 $debt->delete();
             });
 
+            FamilyCache::bump($familyId);
+
             return $this->successResponse(null, $debt->type === 'lent' ? __('Lent record deleted successfully.') : __('Borrowed record deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete debt failed');
@@ -505,6 +520,8 @@ class DebtController extends Controller
                     $settlement->restore();
                 }
             });
+
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Debt restored successfully.'));
         } catch (Throwable $e) {

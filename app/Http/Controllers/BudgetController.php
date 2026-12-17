@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Budget;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Throwable;
@@ -28,81 +30,84 @@ class BudgetController extends Controller
 
             $month = $request->integer('month', now()->month);
             $year = $request->integer('year', now()->year);
-            $date = Carbon::createFromDate($year, $month, 1)->endOfMonth();
 
             $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
             $currencyService = app(CurrencyService::class);
 
-            // 1. Fetch fixed category budgets for active household (stored in family currency minor units)
-            $budgets = Budget::where('family_id', $familyId)
-                ->with(['category'])
-                ->get();
+            $cacheKey = FamilyCache::key($familyId, "budgets:{$year}-{$month}");
 
-            // 2. Aggregate shared expenses directly in SQL in minor units
-            $expenses = Transaction::where('family_id', $familyId)
-                ->where('visibility', 'shared')
-                ->where('type', 'expense')
-                ->whereYear('date', $year)
-                ->whereMonth('date', $month)
-                ->groupBy('category_id')
-                ->selectRaw('category_id, SUM(amount) as total')
-                ->pluck('total', 'category_id');
+            $data = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($familyId, $month, $year, $currency, $currencyService): array {
+                // 1. Fetch fixed category budgets for active household (stored in family currency minor units)
+                $budgets = Budget::where('family_id', $familyId)
+                    ->with(['category'])
+                    ->get();
 
-            // 3. Format category budgets
-            $categories = $budgets->map(function ($budget) use ($expenses, $currencyService, $currency) {
-                $spentMinor = (int) ($expenses[$budget->category_id] ?? 0);
-                $budgetMinor = (int) $budget->amount;
-                $remainingMinor = max(0, $budgetMinor - $spentMinor);
-                $overMinor = max(0, $spentMinor - $budgetMinor);
+                // 2. Aggregate shared expenses directly in SQL in minor units
+                $expenses = Transaction::where('family_id', $familyId)
+                    ->where('visibility', 'shared')
+                    ->where('type', 'expense')
+                    ->whereYear('date', $year)
+                    ->whereMonth('date', $month)
+                    ->groupBy('category_id')
+                    ->selectRaw('category_id, SUM(amount) as total')
+                    ->pluck('total', 'category_id');
 
-                $percentage = $budgetMinor > 0 ? round(($spentMinor / $budgetMinor) * 100, 2) : 0.0;
-                $status = $spentMinor > $budgetMinor ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track');
+                // 3. Format category budgets
+                $categories = $budgets->map(function ($budget) use ($expenses, $currencyService, $currency) {
+                    $spentMinor = (int) ($expenses[$budget->category_id] ?? 0);
+                    $budgetMinor = (int) $budget->amount;
+                    $remainingMinor = max(0, $budgetMinor - $spentMinor);
+                    $overMinor = max(0, $spentMinor - $budgetMinor);
+
+                    $percentage = $budgetMinor > 0 ? round(($spentMinor / $budgetMinor) * 100, 2) : 0.0;
+                    $status = $spentMinor > $budgetMinor ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track');
+
+                    return [
+                        'id' => $budget->id,
+                        'category_id' => $budget->category_id,
+                        'category' => $budget->category,
+                        'budget' => $currencyService->toMajorUnits($budgetMinor, $currency),
+                        'spent' => $currencyService->toMajorUnits($spentMinor, $currency),
+                        'remaining' => $currencyService->toMajorUnits($remainingMinor, $currency),
+                        'percentage' => $percentage,
+                        'status' => $status,
+                        'over_amount' => $currencyService->toMajorUnits($overMinor, $currency),
+                        'display' => [
+                            'budget' => $currencyService->formatMinorUnits($budgetMinor, $currency),
+                            'spent' => $currencyService->formatMinorUnits($spentMinor, $currency),
+                            'remaining' => $currencyService->formatMinorUnits($remainingMinor, $currency),
+                        ],
+                    ];
+                });
+
+                // 4. Overall household budget summary
+                $totalBudgetMinor = (int) $budgets->sum('amount');
+                $totalSpentMinor = (int) $expenses->sum();
+                $remainingMinor = max(0, $totalBudgetMinor - $totalSpentMinor);
+                $overMinor = max(0, $totalSpentMinor - $totalBudgetMinor);
+
+                $percentage = $totalBudgetMinor > 0 ? round(($totalSpentMinor / $totalBudgetMinor) * 100, 2) : 0.0;
 
                 return [
-                    'id' => $budget->id,
-                    'category_id' => $budget->category_id,
-                    'category' => $budget->category,
-                    'budget' => $currencyService->toMajorUnits($budgetMinor, $currency),
-                    'spent' => $currencyService->toMajorUnits($spentMinor, $currency),
-                    'remaining' => $currencyService->toMajorUnits($remainingMinor, $currency),
-                    'percentage' => $percentage,
-                    'status' => $status,
-                    'over_amount' => $currencyService->toMajorUnits($overMinor, $currency),
-                    'display' => [
-                        'budget' => $currencyService->formatMinorUnits($budgetMinor, $currency),
-                        'spent' => $currencyService->formatMinorUnits($spentMinor, $currency),
-                        'remaining' => $currencyService->formatMinorUnits($remainingMinor, $currency),
+                    'month' => Carbon::createFromDate($year, $month, 1)->format('F'),
+                    'year' => $year,
+                    'currency' => $currency,
+                    'summary' => [
+                        'total_budget' => $currencyService->toMajorUnits($totalBudgetMinor, $currency),
+                        'total_spent' => $currencyService->toMajorUnits($totalSpentMinor, $currency),
+                        'remaining_budget' => $currencyService->toMajorUnits($remainingMinor, $currency),
+                        'over_amount' => $currencyService->toMajorUnits($overMinor, $currency),
+                        'percentage' => $percentage,
+                        'status' => $totalSpentMinor > $totalBudgetMinor ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track'),
+                        'display' => [
+                            'total_budget' => $currencyService->formatMinorUnits($totalBudgetMinor, $currency),
+                            'total_spent' => $currencyService->formatMinorUnits($totalSpentMinor, $currency),
+                            'remaining_budget' => $currencyService->formatMinorUnits($remainingMinor, $currency),
+                        ],
                     ],
+                    'by_category' => $categories,
                 ];
             });
-
-            // 4. Overall household budget summary
-            $totalBudgetMinor = (int) $budgets->sum('amount');
-            $totalSpentMinor = (int) $expenses->sum();
-            $remainingMinor = max(0, $totalBudgetMinor - $totalSpentMinor);
-            $overMinor = max(0, $totalSpentMinor - $totalBudgetMinor);
-
-            $percentage = $totalBudgetMinor > 0 ? round(($totalSpentMinor / $totalBudgetMinor) * 100, 2) : 0.0;
-
-            $data = [
-                'month' => Carbon::createFromDate($year, $month, 1)->format('F'),
-                'year' => $year,
-                'currency' => $currency,
-                'summary' => [
-                    'total_budget' => $currencyService->toMajorUnits($totalBudgetMinor, $currency),
-                    'total_spent' => $currencyService->toMajorUnits($totalSpentMinor, $currency),
-                    'remaining_budget' => $currencyService->toMajorUnits($remainingMinor, $currency),
-                    'over_amount' => $currencyService->toMajorUnits($overMinor, $currency),
-                    'percentage' => $percentage,
-                    'status' => $totalSpentMinor > $totalBudgetMinor ? 'over' : ($percentage >= 90 ? 'near_limit' : 'on_track'),
-                    'display' => [
-                        'total_budget' => $currencyService->formatMinorUnits($totalBudgetMinor, $currency),
-                        'total_spent' => $currencyService->formatMinorUnits($totalSpentMinor, $currency),
-                        'remaining_budget' => $currencyService->formatMinorUnits($remainingMinor, $currency),
-                    ],
-                ],
-                'by_category' => $categories,
-            ];
 
             return $this->successResponse($data, __('Budgets retrieved successfully.'));
         } catch (Throwable $e) {
@@ -171,6 +176,7 @@ class BudgetController extends Controller
                 ]);
 
                 $budgetData = $budget->fresh(['category'])->toArray();
+                FamilyCache::bump($familyId);
                 $budgetData['amount'] = $currencyService->formatMajorAmount((int) $budget->amount, $currency);
                 $budgetData['currency'] = $currency;
                 $budgetData['display'] = $currencyService->formatMinorUnits((int) $budget->amount, $currency);
@@ -193,6 +199,7 @@ class BudgetController extends Controller
             );
 
             $budgetData = $budget->fresh(['category'])->toArray();
+            FamilyCache::bump($familyId);
             $budgetData['amount'] = $currencyService->formatMajorAmount((int) $budget->amount, $currency);
             $budgetData['currency'] = $currency;
             $budgetData['display'] = $currencyService->formatMinorUnits((int) $budget->amount, $currency);
@@ -226,6 +233,7 @@ class BudgetController extends Controller
             }
 
             $budget->delete();
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Budget deleted successfully.'));
         } catch (Throwable $e) {

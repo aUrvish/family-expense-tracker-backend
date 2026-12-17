@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Jobs\SendFcmNotificationJob;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
+use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -82,6 +84,8 @@ class FamilyController extends Controller
                     'name' => trim($data['name']),
                 ]);
 
+                FamilyCache::bump($family->id);
+
                 return $this->successResponse([
                     'family' => [
                         'id' => $family->id,
@@ -116,6 +120,8 @@ class FamilyController extends Controller
 
                     return $family;
                 });
+
+                FamilyCache::bump($family->id);
 
                 $ownerIds = $family->users()
                     ->wherePivot('role', 'owner')
@@ -179,18 +185,25 @@ class FamilyController extends Controller
                 return $this->errorResponse(__('Family context is required.'), 400);
             }
 
-            $members = $family->users()
-                ->orderBy('name')
-                ->get()
-                ->map(function ($member) {
-                    return [
-                        'id' => $member->id,
-                        'name' => $member->name,
-                        'email' => $member->email,
-                        'role' => $member->pivot?->role ?? 'member',
-                        'joined_at' => $member->pivot?->created_at?->timestamp ?? $member->created_at,
-                    ];
-                });
+            $members = Cache::remember(
+                FamilyCache::key($family->id, 'members'),
+                now()->addHour(),
+                function () use ($family) {
+                    return $family->users()
+                        ->orderBy('name')
+                        ->get()
+                        ->map(function ($member) {
+                            return [
+                                'id' => $member->id,
+                                'name' => $member->name,
+                                'email' => $member->email,
+                                'role' => $member->pivot?->role ?? 'member',
+                                'joined_at' => $member->pivot?->created_at?->timestamp ?? $member->created_at,
+                            ];
+                        })
+                        ->all();
+                }
+            );
 
             return $this->successResponse($members, __('Family members retrieved successfully.'));
         } catch (Throwable $e) {
