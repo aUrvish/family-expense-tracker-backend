@@ -245,6 +245,8 @@ class DebtController extends Controller
                     $this->notifyFamilyDebt($familyId, $user->id, "{$user->name} recorded {$type}: {$personName}");
                 }
 
+                self::bumpFamilyCache($familyId);
+
                 return $this->successResponse(
                     $this->formatDebt($debt->fresh(['user', 'transaction', 'settlementTransaction'])),
                     $message,
@@ -413,6 +415,8 @@ class DebtController extends Controller
                     $this->notifyFamilyDebt($familyId, $user->id, "{$user->name} settled debt with {$debt->person_name}");
                 }
 
+                self::bumpFamilyCache($familyId);
+
                 return $this->successResponse(
                     $this->formatDebt($debt->fresh(['user', 'transaction', 'settlementTransaction', 'settlements.transaction'])),
                     $message
@@ -465,6 +469,8 @@ class DebtController extends Controller
                 $debt->delete();
             });
 
+            self::bumpFamilyCache($familyId);
+
             return $this->successResponse(null, $debt->type === 'lent' ? __('Lent record deleted successfully.') : __('Borrowed record deleted successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete debt failed');
@@ -505,6 +511,8 @@ class DebtController extends Controller
                     $settlement->restore();
                 }
             });
+
+            self::bumpFamilyCache($familyId);
 
             return $this->successResponse(null, __('Debt restored successfully.'));
         } catch (Throwable $e) {

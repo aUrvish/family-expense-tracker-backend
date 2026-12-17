@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\Controller;
 use App\Jobs\SendFcmNotificationJob;
 use App\Models\Family;
 use App\Models\RecurringTransaction;
@@ -80,6 +81,7 @@ class ProcessRecurringTransactionsCommand extends Command
                                 'visibility' => $recurring->visibility,
                             ]);
                             $generatedCount++;
+                            Controller::bumpFamilyCache($recurring->family_id);
 
                             $recipientIds = [$recurring->user_id];
 

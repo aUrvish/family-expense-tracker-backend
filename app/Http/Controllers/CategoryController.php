@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Transaction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -31,27 +32,34 @@ class CategoryController extends Controller
             }
 
             $familyId = tenant('id');
+            $type = $request->filled('type') ? (string) $request->input('type') : 'all';
 
-            $query = Category::query();
+            $fetchCategories = function () use ($familyId, $type) {
+                $query = Category::query();
 
-            if ($familyId) {
-                $query->where(function ($q) use ($familyId) {
-                    $q->whereNull('family_id')->orWhere('family_id', $familyId);
-                });
-            } else {
-                $query->whereNull('family_id');
-            }
+                if ($familyId) {
+                    $query->where(function ($q) use ($familyId) {
+                        $q->whereNull('family_id')->orWhere('family_id', $familyId);
+                    });
+                } else {
+                    $query->whereNull('family_id');
+                }
 
-            if ($request->filled('type')) {
-                $query->ofType((string) $request->input('type'));
-            }
+                if ($type !== 'all') {
+                    $query->ofType($type);
+                }
 
-            $categories = $query->orderBy('name')->get()->map(function (Category $category) {
-                $data = $category->toArray();
-                $data['is_system'] = $category->isSystem();
+                return $query->orderBy('name')->get()->map(function (Category $category) {
+                    $data = $category->toArray();
+                    $data['is_system'] = $category->isSystem();
 
-                return $data;
-            });
+                    return $data;
+                })->all();
+            };
+
+            $categories = $familyId
+                ? Cache::remember($this->familyCacheKey($familyId, "categories:{$type}"), now()->addHour(), $fetchCategories)
+                : $fetchCategories();
 
             return $this->successResponse($categories, __('Categories fetched successfully.'));
         } catch (Throwable $e) {
@@ -152,6 +160,7 @@ class CategoryController extends Controller
 
                 $data = $category->fresh()->toArray();
                 $data['is_system'] = false;
+                self::bumpFamilyCache($familyId);
 
                 return $this->successResponse($data, __('Custom category updated successfully.'), 200);
             }
@@ -191,6 +200,7 @@ class CategoryController extends Controller
 
             $data = $category->toArray();
             $data['is_system'] = false;
+            self::bumpFamilyCache($familyId);
 
             return $this->successResponse($data, __('Custom category created successfully.'), 201);
         } catch (Throwable $e) {
@@ -264,6 +274,7 @@ class CategoryController extends Controller
             }
 
             $category->delete();
+            self::bumpFamilyCache($familyId);
 
             return $this->successResponse(null, __('Category deleted successfully.'));
         } catch (Throwable $e) {
@@ -307,6 +318,7 @@ class CategoryController extends Controller
             }
 
             $category->restore();
+            self::bumpFamilyCache($familyId);
 
             return $this->successResponse(null, __('Category restored successfully.'));
         } catch (Throwable $e) {

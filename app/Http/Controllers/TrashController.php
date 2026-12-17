@@ -203,6 +203,8 @@ class TrashController extends Controller
                 }
             });
 
+            self::bumpFamilyCache($familyId);
+
             return $this->successResponse(null, __('Trash permanently emptied successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Empty trash failed');

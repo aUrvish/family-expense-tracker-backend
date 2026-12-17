@@ -133,6 +133,8 @@ class AuthController extends Controller
             });
 
             if ($joinedFamily) {
+                self::bumpFamilyCache($joinedFamily->id);
+
                 $ownerIds = $joinedFamily->users()
                     ->wherePivot('role', 'owner')
                     ->where('users.id', '!=', $user->id)

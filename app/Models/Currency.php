@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Currency model representing supported ISO 4217 currencies.
@@ -42,6 +43,20 @@ class Currency extends Model
             'decimal_places' => 'integer',
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * Clear cached currency lookups when currency records change.
+     */
+    protected static function booted(): void
+    {
+        $clear = static function (self $currency): void {
+            Cache::forget('currencies:active');
+            Cache::forget("currency:{$currency->code}");
+        };
+
+        static::saved($clear);
+        static::deleted($clear);
     }
 
     /**

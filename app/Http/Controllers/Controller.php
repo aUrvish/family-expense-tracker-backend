@@ -7,6 +7,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -140,5 +141,31 @@ abstract class Controller
         }
 
         return Carbon::parse($value);
+    }
+
+    /**
+     * Build a versioned, family-scoped cache key.
+     */
+    protected function familyCacheKey(string $familyId, string $suffix): string
+    {
+        $version = (int) Cache::get("family:{$familyId}:v", 1);
+
+        return "family:{$familyId}:v{$version}:{$suffix}";
+    }
+
+    /**
+     * Increment a family's cache version to invalidate all family-scoped caches.
+     */
+    public static function bumpFamilyCache(string $familyId): void
+    {
+        $key = "family:{$familyId}:v";
+
+        if (! Cache::has($key)) {
+            Cache::forever($key, 2);
+
+            return;
+        }
+
+        Cache::increment($key);
     }
 }
