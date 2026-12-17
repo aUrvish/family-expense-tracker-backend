@@ -30,11 +30,15 @@ class CacheManagementTest extends TestCase
         $vAfterSecondBump = FamilyCache::bump($familyId);
         $this->assertSame($vAfterFirstBump + 1, $vAfterSecondBump);
 
-        // If version key is evicted, re-initialization must not collide with previous low version
+        // Store an entry under the current version, then simulate version key eviction
+        $oldKey = FamilyCache::key($familyId, 'dashboard:u1:2026-12');
+        Cache::put($oldKey, 'stale-value', 600);
         Cache::forget("family:{$familyId}:v");
-        usleep(2000);
+
         $vAfterEviction = FamilyCache::version($familyId);
-        $this->assertGreaterThan($vAfterSecondBump, $vAfterEviction);
+        $this->assertNotSame($vAfterFirstBump, $vAfterEviction);
+        $this->assertNotSame($vAfterSecondBump, $vAfterEviction);
+        $this->assertNull(Cache::get(FamilyCache::key($familyId, 'dashboard:u1:2026-12')));
     }
 
     public function test_transaction_create_update_delete_restore_and_user_isolation(): void

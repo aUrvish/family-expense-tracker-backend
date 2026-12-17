@@ -7,12 +7,12 @@ use Illuminate\Support\Facades\Cache;
 class FamilyCache
 {
     /**
-     * Get the current monotonic cache version for a family, initializing atomically if missing.
+     * Get the current cache version for a family, initializing atomically if missing.
      */
     public static function version(string $familyId): int
     {
         $key = self::versionKey($familyId);
-        $seed = (int) floor(microtime(true) * 1000);
+        $seed = self::newSeed();
 
         Cache::add($key, $seed);
 
@@ -33,11 +33,19 @@ class FamilyCache
     public static function bump(string $familyId): int
     {
         $key = self::versionKey($familyId);
-        $seed = (int) floor(microtime(true) * 1000);
+        $seed = self::newSeed();
 
         Cache::add($key, $seed);
 
         return (int) Cache::increment($key);
+    }
+
+    /**
+     * Generate a collision-resistant positive integer seed for a new version counter.
+     */
+    protected static function newSeed(): int
+    {
+        return random_int(1_000_000, 999_999_999_999);
     }
 
     /**
