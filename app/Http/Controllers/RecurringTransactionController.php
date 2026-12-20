@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use App\Services\CurrencyService;
+use App\Services\FamilyCache;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -192,13 +193,14 @@ class RecurringTransactionController extends Controller
 
                 // Rescheduling behaviour: if schedule parameters changed and template hasn't generated yet or starts in future
                 if (isset($validated['start_date']) || isset($validated['frequency']) || isset($validated['interval'])) {
-                    $newStartDate = $updateData['start_date'] ?? $recurring->start_date;
+                    $newStartDate = $updateData['start_date'] ?? $this->parseDate($recurring->start_date)->toDateString();
                     if (empty($recurring->last_generated_at) || $newStartDate > now()->toDateString()) {
                         $updateData['next_due_date'] = $newStartDate;
                     }
                 }
 
                 $recurring->update($updateData);
+                FamilyCache::bump($familyId);
 
                 return $this->successResponse(
                     $this->formatRecurring($recurring->fresh(['category', 'user'])),
@@ -264,6 +266,8 @@ class RecurringTransactionController extends Controller
 
                 return $recurring;
             });
+
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(
                 $this->formatRecurring($recurring->fresh(['category', 'user'])),
@@ -332,6 +336,7 @@ class RecurringTransactionController extends Controller
             }
 
             $recurring->delete();
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Recurring transaction deleted successfully.'));
         } catch (Throwable $e) {
@@ -364,6 +369,7 @@ class RecurringTransactionController extends Controller
             }
 
             $recurring->restore();
+            FamilyCache::bump($familyId);
 
             return $this->successResponse(null, __('Recurring transaction restored successfully.'));
         } catch (Throwable $e) {

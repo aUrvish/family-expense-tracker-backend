@@ -57,7 +57,9 @@ class ProcessRecurringTransactionsCommand extends Command
                         return;
                     }
 
-                    $dueDate = Carbon::parse($recurring->next_due_date)->toDateString();
+                    $dueDate = (is_numeric($recurring->next_due_date)
+                        ? Carbon::createFromTimestamp((int) $recurring->next_due_date)
+                        : Carbon::parse($recurring->next_due_date))->toDateString();
 
                     if ($dueDate > $today) {
                         return;
@@ -115,7 +117,13 @@ class ProcessRecurringTransactionsCommand extends Command
                     // Calculate next cycle
                     $nextDue = $recurring->calculateNextDueDate($dueDate);
 
-                    $isCompleted = $recurring->end_date && $nextDue->toDateString() > Carbon::parse($recurring->end_date)->toDateString();
+                    $endDate = $recurring->end_date
+                        ? (is_numeric($recurring->end_date)
+                            ? Carbon::createFromTimestamp((int) $recurring->end_date)
+                            : Carbon::parse($recurring->end_date))->toDateString()
+                        : null;
+
+                    $isCompleted = $endDate && $nextDue->toDateString() > $endDate;
 
                     $recurring->update([
                         'last_generated_at' => now(),

@@ -817,4 +817,80 @@ class FamilyFinanceEnhancementsTest extends TestCase
             ->assertJsonPath('message', 'Debt record is already settled.')
             ->assertJsonPath('data.remaining_amount', 0);
     }
+
+    public function test_recurring_update_without_start_date_cron_with_end_date_and_cache_invalidation(): void
+    {
+        $futureStart = now()->addDays(5)->toDateString();
+
+        // 1. Prime dashboard cache before creating recurring transaction
+        $this->withToken($this->token)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->getJson('/api/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.household.total_spend', 0);
+
+        // 2. Create future recurring transaction and update frequency WITHOUT start_date
+        $createRes = $this->withToken($this->token)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/recurring-transaction/save', [
+                'category_id' => $this->category->id,
+                'type' => 'expense',
+                'amount' => 100.00,
+                'frequency' => 'monthly',
+                'start_date' => $futureStart,
+            ])
+            ->assertStatus(201);
+
+        $recurringId = $createRes->json('data.id');
+
+        $updateRes = $this->withToken($this->token)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/recurring-transaction/save', [
+                'id' => $recurringId,
+                'frequency' => 'weekly',
+                'interval' => 2,
+            ])
+            ->assertOk();
+
+        $updateRes->assertJsonPath('data.next_due_date', Carbon::parse($futureStart)->timestamp);
+
+        // 3. Cron processing with end_date handles integer timestamp casts cleanly
+        $today = now()->toDateString();
+        $dueRecurring = RecurringTransaction::create([
+            'family_id' => $this->family->id,
+            'user_id' => $this->user->id,
+            'category_id' => $this->category->id,
+            'type' => 'expense',
+            'amount' => 15000,
+            'frequency' => 'monthly',
+            'interval' => 1,
+            'start_date' => $today,
+            'end_date' => $today,
+            'next_due_date' => $today,
+            'status' => 'active',
+            'visibility' => 'shared',
+        ]);
+
+        $this->artisan('recurring:process')->assertSuccessful();
+        $dueRecurring->refresh();
+        $this->assertSame('completed', $dueRecurring->status);
+
+        // 4. Creating recurring transaction with start_date=today immediately generates tx and bumps cache
+        $this->withToken($this->token)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->postJson('/api/recurring-transaction/save', [
+                'category_id' => $this->category->id,
+                'type' => 'expense',
+                'amount' => 200.00,
+                'frequency' => 'monthly',
+                'start_date' => $today,
+            ])
+            ->assertStatus(201);
+
+        $this->withToken($this->token)
+            ->withHeader('X-Family-Id', $this->family->id)
+            ->getJson('/api/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.household.total_spend', 350);
+    }
 }
