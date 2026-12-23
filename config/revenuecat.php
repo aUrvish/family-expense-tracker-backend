@@ -34,19 +34,16 @@ return [
         'free' => [
             'member_limit' => 2,
             'recurring_limit' => 1,
-            'owned_families_limit' => 2,
             'history_days' => 90,
         ],
         'pro' => [
             'member_limit' => 5,
             'recurring_limit' => null,
-            'owned_families_limit' => 5,
             'history_days' => 365,
         ],
         'max' => [
             'member_limit' => null,
             'recurring_limit' => null,
-            'owned_families_limit' => null,
             'history_days' => 1825,
         ],
     ],

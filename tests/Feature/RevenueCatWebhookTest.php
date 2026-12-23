@@ -6,6 +6,8 @@ use App\Jobs\ProcessRevenueCatEventJob;
 use App\Models\Category;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
+use App\Models\RecurringTransaction;
+use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -152,7 +154,6 @@ class RevenueCatWebhookTest extends TestCase
             'currency' => 'USD',
             'member_limit_override' => 10,
             'recurring_limit_override' => 3,
-            'owned_families_limit_override' => 4,
             'history_days_override' => 730,
         ]);
         $family->users()->attach($owner->id, ['role' => 'owner']);
@@ -176,7 +177,6 @@ class RevenueCatWebhookTest extends TestCase
         $this->assertSame(10, $family->member_limit_override);
         $this->assertSame(10, $family->planLimit('member_limit'));
         $this->assertSame(3, $family->planLimit('recurring_limit'));
-        $this->assertSame(4, $family->planLimit('owned_families_limit'));
         $this->assertSame(730, $family->planLimit('history_days'));
 
         $this->actingAs($owner)
@@ -186,7 +186,6 @@ class RevenueCatWebhookTest extends TestCase
             ->assertJsonPath('data.plan', 'free')
             ->assertJsonPath('data.member_limit', 10)
             ->assertJsonPath('data.recurring_limit', 3)
-            ->assertJsonPath('data.owned_families_limit', 4)
             ->assertJsonPath('data.history_days', 730);
     }
 
@@ -258,8 +257,6 @@ class RevenueCatWebhookTest extends TestCase
             ->assertJsonPath('data.members_used', 2)
             ->assertJsonPath('data.recurring_limit', 1)
             ->assertJsonPath('data.recurring_used', 0)
-            ->assertJsonPath('data.owned_families_limit', 2)
-            ->assertJsonPath('data.owned_families_used', 1)
             ->assertJsonPath('data.history_days', 90)
             ->assertJsonPath('data.is_owner', true);
 
@@ -272,7 +269,6 @@ class RevenueCatWebhookTest extends TestCase
             ->assertJsonPath('data.member_limit', 2)
             ->assertJsonPath('data.members_used', 2)
             ->assertJsonPath('data.recurring_limit', 1)
-            ->assertJsonPath('data.owned_families_limit', 2)
             ->assertJsonPath('data.is_owner', false);
 
         // Free limit (2) reached -> owner cannot create new invitation
@@ -308,7 +304,7 @@ class RevenueCatWebhookTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors(['invite_code']);
     }
 
-    public function test_max_plan_unlocks_unlimited_limits_and_free_enforces_recurring_and_owned_family_limits(): void
+    public function test_max_plan_unlocks_unlimited_limits_and_user_family_limit_is_enforced(): void
     {
         $owner = User::factory()->create();
         $family = Family::create(['name' => 'Free Family', 'currency' => 'USD', 'plan' => 'free']);
@@ -344,18 +340,26 @@ class RevenueCatWebhookTest extends TestCase
             ])
             ->assertStatus(422);
 
-        // 2. Free plan allows 2 owned families, blocks 3rd
-        $this->actingAs($owner)
-            ->withHeader('X-Family-Id', $family->id)
-            ->postJson('/api/families', ['name' => 'Second Family'])
-            ->assertStatus(201);
+        // 2. User default family_limit (5) allows 5 total families, blocks 6th unless extended in DB
+        for ($i = 2; $i <= 5; $i++) {
+            $this->actingAs($owner)
+                ->withHeader('X-Family-Id', $family->id)
+                ->postJson('/api/families', ['name' => "Family {$i}"])
+                ->assertStatus(201);
+        }
 
         $this->actingAs($owner)
             ->withHeader('X-Family-Id', $family->id)
-            ->postJson('/api/families', ['name' => 'Third Family'])
+            ->postJson('/api/families', ['name' => 'Sixth Family'])
             ->assertStatus(422);
 
-        // 3. Max plan webhook sets plan=max with unlimited members, recurring, owned families
+        $owner->update(['family_limit' => 6]);
+        $this->actingAs($owner->fresh())
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/families', ['name' => 'Sixth Family'])
+            ->assertStatus(201);
+
+        // 3. Max plan webhook sets plan=max with unlimited members and recurring
         $this->postJson('/api/revenuecat/webhook', $this->makePayload([
             'id' => 'evt_max_purchase',
             'type' => 'INITIAL_PURCHASE',
@@ -369,18 +373,16 @@ class RevenueCatWebhookTest extends TestCase
         $this->assertSame('max', $family->plan);
         $this->assertNull($family->planLimit('member_limit'));
 
-        $this->actingAs($owner)
+        $this->actingAs($owner->fresh())
             ->withHeader('X-Family-Id', $family->id)
             ->getJson('/api/subscription/status')
             ->assertOk()
             ->assertJsonPath('data.plan', 'max')
             ->assertJsonPath('data.member_limit', null)
             ->assertJsonPath('data.recurring_limit', null)
-            ->assertJsonPath('data.owned_families_limit', null)
             ->assertJsonPath('data.history_days', 1825);
 
-        // Can now create 2nd recurring transaction and 3rd owned family
-        $this->actingAs($owner)
+        $this->actingAs($owner->fresh())
             ->withHeader('X-Family-Id', $family->id)
             ->postJson('/api/recurring-transaction/save', [
                 'category_id' => $category->id,
@@ -390,10 +392,116 @@ class RevenueCatWebhookTest extends TestCase
                 'start_date' => now()->addDays(2)->toDateString(),
             ])
             ->assertStatus(201);
+    }
+
+    public function test_downgrade_blocks_extra_members_with_auto_logout_pauses_recurring_and_enforces_history_days(): void
+    {
+        $owner = User::factory()->create();
+        $member1 = User::factory()->create();
+        $extraMember = User::factory()->create(['password' => 'secret123']);
+
+        $family = Family::create(['name' => 'Downgrade Family', 'currency' => 'INR', 'plan' => 'pro']);
+        $family->users()->attach($owner->id, ['role' => 'owner', 'created_at' => now()->subDays(10)]);
+        $family->users()->attach($member1->id, ['role' => 'member', 'created_at' => now()->subDays(5)]);
+        $family->users()->attach($extraMember->id, ['role' => 'member', 'created_at' => now()->subDay()]);
+
+        $extraToken = $extraMember->createToken('auth_token')->plainTextToken;
+
+        $category = Category::create([
+            'family_id' => $family->id,
+            'name' => 'Bills',
+            'slug' => 'bills',
+            'type' => 'expense',
+        ]);
+
+        // Two active recurring transactions on Pro
+        $recurring1 = RecurringTransaction::create([
+            'family_id' => $family->id,
+            'user_id' => $owner->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 10000,
+            'frequency' => 'monthly',
+            'start_date' => now()->addDays(2)->toDateString(),
+            'next_due_date' => now()->addDays(2)->toDateString(),
+            'status' => 'active',
+            'created_at' => now()->subDays(5),
+        ]);
+        $recurring2 = RecurringTransaction::create([
+            'family_id' => $family->id,
+            'user_id' => $owner->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 20000,
+            'frequency' => 'monthly',
+            'start_date' => now()->addDays(2)->toDateString(),
+            'next_due_date' => now()->addDays(2)->toDateString(),
+            'status' => 'active',
+            'created_at' => now()->subDay(),
+        ]);
+
+        // One old transaction (>90 days) and one recent transaction
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $owner->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 50000,
+            'date' => now()->subDays(120)->toDateString(),
+            'visibility' => 'shared',
+        ]);
+        Transaction::create([
+            'family_id' => $family->id,
+            'user_id' => $owner->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'amount' => 30000,
+            'date' => now()->subDays(5)->toDateString(),
+            'visibility' => 'shared',
+        ]);
+
+        // Downgrade to Free via EXPIRATION webhook
+        $this->postJson('/api/revenuecat/webhook', $this->makePayload([
+            'id' => 'evt_downgrade_1',
+            'type' => 'EXPIRATION',
+            'app_user_id' => (string) $owner->id,
+            'event_timestamp_ms' => 1800000000000,
+        ]), ['Authorization' => 'test-rc-secret'])->assertOk();
+
+        // 1. Oldest 2 members remain active; 3rd (newest) member is auto-logged out & blocked from login
+        $this->withToken($extraToken)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard')
+            ->assertStatus(403)
+            ->assertJsonPath('message', 'Your family has exceeded its member limit. Please ask the family owner to upgrade the plan.');
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        $this->postJson('/api/login', [
+            'email' => $extraMember->email,
+            'password' => 'secret123',
+        ])->assertStatus(403)
+            ->assertJsonPath('message', 'Your family has exceeded its member limit. Please ask the family owner to upgrade the plan.');
+
+        // 2. Oldest recurring stays active; 2nd recurring is auto-paused and cannot be resumed
+        $this->assertSame('active', $recurring1->fresh()->status);
+        $this->assertSame('paused', $recurring2->fresh()->status);
 
         $this->actingAs($owner)
             ->withHeader('X-Family-Id', $family->id)
-            ->postJson('/api/families', ['name' => 'Third Family'])
-            ->assertStatus(201);
+            ->postJson('/api/recurring-transaction/save', [
+                'id' => $recurring2->id,
+                'status' => 'active',
+            ])
+            ->assertStatus(422);
+
+        // 3. History days (90) hides 120-day-old transaction without deleting it
+        $this->actingAs($owner)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/transaction')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data');
+
+        $this->assertDatabaseCount('transactions', 2);
     }
 }

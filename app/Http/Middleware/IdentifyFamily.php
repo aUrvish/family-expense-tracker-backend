@@ -29,6 +29,15 @@ class IdentifyFamily
             abort(403, __('You are not a member of this family.'));
         }
 
+        if (! $family->isUserWithinMemberLimit($user->id)) {
+            $user->currentAccessToken()?->delete();
+
+            return response()->json([
+                'status' => false,
+                'message' => __('Your family has exceeded its member limit. Please ask the family owner to upgrade the plan.'),
+            ], 403);
+        }
+
         if (tenancy()->initialized) {
             tenancy()->end();
         }

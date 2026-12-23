@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Family;
+use App\Models\RecurringTransaction;
 use App\Services\FamilyCache;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -92,6 +93,25 @@ class ProcessRevenueCatEventJob implements ShouldQueue
 
                 if ($targetPlan !== null) {
                     $family->update(['plan' => $targetPlan]);
+
+                    if ($targetPlan === 'free') {
+                        $recurringLimit = $family->planLimit('recurring_limit');
+
+                        if ($recurringLimit !== null) {
+                            $keepIds = RecurringTransaction::where('family_id', $family->id)
+                                ->where('status', 'active')
+                                ->orderBy('created_at')
+                                ->orderBy('id')
+                                ->limit($recurringLimit)
+                                ->pluck('id');
+
+                            RecurringTransaction::where('family_id', $family->id)
+                                ->where('status', 'active')
+                                ->whereNotIn('id', $keepIds)
+                                ->update(['status' => 'paused']);
+                        }
+                    }
+
                     FamilyCache::bump($family->id);
                 }
 

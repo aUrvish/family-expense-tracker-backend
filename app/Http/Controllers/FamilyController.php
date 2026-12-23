@@ -97,6 +97,12 @@ class FamilyController extends Controller
             }
 
             if (! empty($data['invite_code'])) {
+                $familyLimit = (int) ($user->family_limit ?? 5);
+
+                if ($user->families()->count() >= $familyLimit) {
+                    return $this->errorResponse(__('You have reached your maximum family limit.'), 422);
+                }
+
                 $family = DB::transaction(function () use ($data, $user) {
                     $invitation = FamilyInvitation::where('code', trim($data['invite_code']))
                         ->lockForUpdate()
@@ -157,13 +163,10 @@ class FamilyController extends Controller
                 ], __('Joined family successfully.'));
             }
 
-            $ownedFamilies = $user->families()->wherePivot('role', 'owner')->get();
-            $canCreateMore = $ownedFamilies->isEmpty() || $ownedFamilies->contains(
-                fn (Family $owned): bool => ($limit = $owned->planLimit('owned_families_limit')) === null || $ownedFamilies->count() < $limit
-            );
+            $familyLimit = (int) ($user->family_limit ?? 5);
 
-            if (! $canCreateMore) {
-                return $this->errorResponse(__('You have reached the maximum number of families you can own on your current plan.'), 422);
+            if ($user->families()->count() >= $familyLimit) {
+                return $this->errorResponse(__('You have reached your maximum family limit.'), 422);
             }
 
             $family = DB::transaction(function () use ($data, $user) {

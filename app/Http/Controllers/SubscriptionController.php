@@ -10,7 +10,7 @@ use Throwable;
 class SubscriptionController extends Controller
 {
     /**
-     * Return the active family's subscription plan and usage against plan limits.
+     * Return the active family's subscription plan and usage against limits.
      */
     public function status(Request $request): JsonResponse
     {
@@ -32,8 +32,6 @@ class SubscriptionController extends Controller
                 'recurring_used' => RecurringTransaction::where('family_id', $family->id)
                     ->where('status', 'active')
                     ->count(),
-                'owned_families_limit' => $family->planLimit('owned_families_limit'),
-                'owned_families_used' => $user->families()->wherePivot('role', 'owner')->count(),
                 'history_days' => $family->planLimit('history_days'),
                 'is_owner' => $user->isOwner(),
             ], __('Subscription status retrieved successfully.'));

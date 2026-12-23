@@ -20,7 +20,6 @@ use Stancl\Tenancy\Database\Models\Tenant;
  * @property string $plan Subscription plan ('free', 'pro', or 'max')
  * @property int|null $member_limit_override Optional manual member limit override
  * @property int|null $recurring_limit_override Optional manual active recurring transaction limit override
- * @property int|null $owned_families_limit_override Optional manual owned families limit override
  * @property int|null $history_days_override Optional manual ledger history days override
  * @property array<string, mixed>|null $data Additional tenant attributes
  * @property Carbon|null $created_at
@@ -54,7 +53,6 @@ class Family extends Tenant
             'plan',
             'member_limit_override',
             'recurring_limit_override',
-            'owned_families_limit_override',
             'history_days_override',
         ];
     }
@@ -69,9 +67,29 @@ class Family extends Tenant
         return [
             'member_limit_override' => 'integer',
             'recurring_limit_override' => 'integer',
-            'owned_families_limit_override' => 'integer',
             'history_days_override' => 'integer',
         ];
+    }
+
+    /**
+     * Determine whether the given user falls within this family's active member limit (oldest joined first).
+     */
+    public function isUserWithinMemberLimit(int $userId): bool
+    {
+        $limit = $this->planLimit('member_limit');
+
+        if ($limit === null) {
+            return true;
+        }
+
+        $allowedUserIds = $this->users()
+            ->orderBy('family_user.created_at')
+            ->orderBy('family_user.id')
+            ->limit($limit)
+            ->pluck('users.id')
+            ->all();
+
+        return in_array($userId, $allowedUserIds, true);
     }
 
     /**
