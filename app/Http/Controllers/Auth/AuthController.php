@@ -110,7 +110,15 @@ class AuthController extends Controller
                         ]);
                     }
 
-                    $family = Family::findOrFail($invitation->family_id);
+                    $family = Family::where('id', $invitation->family_id)->lockForUpdate()->firstOrFail();
+                    $memberLimit = $family->planLimit('member_limit');
+
+                    if ($memberLimit !== null && $family->users()->count() >= $memberLimit) {
+                        throw ValidationException::withMessages([
+                            'invite_code' => [__('This family has reached its member limit.')],
+                        ]);
+                    }
+
                     $joinedFamily = $family;
                     $role = 'member';
                 } else {

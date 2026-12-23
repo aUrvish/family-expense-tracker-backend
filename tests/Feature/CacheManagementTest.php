@@ -43,7 +43,7 @@ class CacheManagementTest extends TestCase
 
     public function test_transaction_create_update_delete_restore_and_user_isolation(): void
     {
-        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR']);
+        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR', 'plan' => 'pro']);
         $anita = User::factory()->create(['name' => 'Anita']);
         $rakesh = User::factory()->create(['name' => 'Rakesh']);
         $family->users()->attach($anita->id, ['role' => 'owner']);
@@ -171,7 +171,7 @@ class CacheManagementTest extends TestCase
 
     public function test_budget_category_debt_recurring_trash_and_member_profile_mutations_invalidate_cache(): void
     {
-        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR']);
+        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR', 'plan' => 'pro']);
         $owner = User::factory()->create(['name' => 'Anita', 'email' => 'anita@example.com']);
         $member = User::factory()->create(['name' => 'Rakesh', 'email' => 'rakesh@example.com']);
         $family->users()->attach($owner->id, ['role' => 'owner']);
@@ -493,7 +493,7 @@ class CacheManagementTest extends TestCase
 
     public function test_dashboard_grouped_query_preserves_member_ordering_and_current_user_label(): void
     {
-        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR']);
+        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR', 'plan' => 'pro']);
         $anita = User::factory()->create(['name' => 'Anita']);
         $rakesh = User::factory()->create(['name' => 'Rakesh']);
         $meera = User::factory()->create(['name' => 'Meera']);

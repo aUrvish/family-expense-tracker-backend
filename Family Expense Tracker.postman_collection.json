@@ -1796,6 +1796,78 @@
           }
         }
       ]
+    },
+    {
+      "name": "Subscriptions",
+      "item": [
+        {
+          "name": "Get subscription status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Family-Id",
+                "value": "{{familyId}}",
+                "description": "Family UUID"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/subscription/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "subscription",
+                "status"
+              ]
+            },
+            "description": "Returns the active family's plan, member usage, member_limit, and is_owner."
+          }
+        },
+        {
+          "name": "RevenueCat webhook",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "your-revenuecat-webhook-secret",
+                "description": "Must match REVENUECAT_WEBHOOK_AUTH"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/revenuecat/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "revenuecat",
+                "webhook"
+              ]
+            },
+            "description": "Receives RevenueCat subscription webhook events.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"api_version\": \"1.0\",\n  \"event\": {\n    \"id\": \"rc-event-001\",\n    \"type\": \"INITIAL_PURCHASE\",\n    \"app_user_id\": \"1\",\n    \"product_id\": \"pro_monthly\",\n    \"environment\": \"SANDBOX\",\n    \"event_timestamp_ms\": 1798000000000,\n    \"expiration_at_ms\": 1800678400000\n  }\n}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

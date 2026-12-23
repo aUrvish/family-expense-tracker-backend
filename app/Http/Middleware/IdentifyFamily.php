@@ -29,6 +29,10 @@ class IdentifyFamily
             abort(403, __('You are not a member of this family.'));
         }
 
+        if (tenancy()->initialized) {
+            tenancy()->end();
+        }
+
         tenancy()->initialize($family);
 
         return $next($request);
