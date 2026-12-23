@@ -820,6 +820,7 @@ class FamilyFinanceEnhancementsTest extends TestCase
 
     public function test_recurring_update_without_start_date_cron_with_end_date_and_cache_invalidation(): void
     {
+        $this->family->update(['plan' => 'pro']);
         $futureStart = now()->addDays(5)->toDateString();
 
         // 1. Prime dashboard cache before creating recurring transaction

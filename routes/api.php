@@ -10,13 +10,18 @@ use App\Http\Controllers\FamilyInvitationController;
 use App\Http\Controllers\FcmTokenController;
 use App\Http\Controllers\RecurringTransactionController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RevenueCatWebhookController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TrashController;
 use App\Http\Middleware\IdentifyFamily;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/currency', [SettingsController::class, 'currencies'])->name('currencies.index');
+Route::post('/revenuecat/webhook', [RevenueCatWebhookController::class, 'handle'])
+    ->middleware('throttle:60,1')
+    ->name('revenuecat.webhook');
 
 Route::controller(AuthController::class)
     ->group(function () {
@@ -102,4 +107,6 @@ Route::middleware(['auth:sanctum', IdentifyFamily::class])->group(function () {
         Route::get('/locale', 'locales')->name('locales.index');
         Route::post('/settings', 'update')->name('settings.update');
     });
+
+    Route::get('/subscription/status', [SubscriptionController::class, 'status'])->name('subscription.status');
 });

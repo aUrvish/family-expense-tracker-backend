@@ -35,6 +35,12 @@ class TransactionController extends Controller
                 ->visibleTo($user)
                 ->with(['category', 'user']);
 
+            $historyDays = tenant()?->planLimit('history_days');
+
+            if ($historyDays !== null) {
+                $query->where('date', '>=', now()->subDays($historyDays)->startOfDay());
+            }
+
             // Filter by type ('expense' or 'income')
             if ($request->filled('type') && in_array($request->input('type'), ['expense', 'income'])) {
                 $query->where('type', $request->input('type'));

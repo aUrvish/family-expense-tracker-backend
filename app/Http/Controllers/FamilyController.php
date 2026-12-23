@@ -97,6 +97,12 @@ class FamilyController extends Controller
             }
 
             if (! empty($data['invite_code'])) {
+                $familyLimit = (int) ($user->family_limit ?? 5);
+
+                if ($user->families()->count() >= $familyLimit) {
+                    return $this->errorResponse(__('You have reached your maximum family limit.'), 422);
+                }
+
                 $family = DB::transaction(function () use ($data, $user) {
                     $invitation = FamilyInvitation::where('code', trim($data['invite_code']))
                         ->lockForUpdate()
@@ -108,11 +114,19 @@ class FamilyController extends Controller
                         ]);
                     }
 
-                    $family = Family::findOrFail($invitation->family_id);
+                    $family = Family::where('id', $invitation->family_id)->lockForUpdate()->firstOrFail();
 
                     if ($family->users()->where('users.id', $user->id)->exists()) {
                         throw ValidationException::withMessages([
                             'invite_code' => [__('You are already a member of this family.')],
+                        ]);
+                    }
+
+                    $memberLimit = $family->planLimit('member_limit');
+
+                    if ($memberLimit !== null && $family->users()->count() >= $memberLimit) {
+                        throw ValidationException::withMessages([
+                            'invite_code' => [__('This family has reached its member limit.')],
                         ]);
                     }
 
@@ -147,6 +161,12 @@ class FamilyController extends Controller
                         'role' => 'member',
                     ],
                 ], __('Joined family successfully.'));
+            }
+
+            $familyLimit = (int) ($user->family_limit ?? 5);
+
+            if ($user->families()->count() >= $familyLimit) {
+                return $this->errorResponse(__('You have reached your maximum family limit.'), 422);
             }
 
             $family = DB::transaction(function () use ($data, $user) {

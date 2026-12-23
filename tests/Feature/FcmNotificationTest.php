@@ -116,7 +116,7 @@ class FcmNotificationTest extends TestCase
     {
         Queue::fake();
 
-        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR']);
+        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR', 'plan' => 'pro']);
         $creator = User::factory()->create(['name' => 'Anita']);
         $optedInMember = User::factory()->create(['name' => 'Rakesh', 'family_spend_alerts' => true]);
         $optedOutMember = User::factory()->create(['name' => 'Meera', 'family_spend_alerts' => false]);
@@ -175,7 +175,7 @@ class FcmNotificationTest extends TestCase
     {
         Queue::fake();
 
-        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR']);
+        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR', 'plan' => 'pro']);
         $creator = User::factory()->create(['budget_alerts' => true]);
         $mutedMember = User::factory()->create(['budget_alerts' => false]);
 
@@ -217,7 +217,7 @@ class FcmNotificationTest extends TestCase
     {
         Queue::fake();
 
-        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR']);
+        $family = Family::create(['name' => 'Sharma Family', 'currency' => 'INR', 'plan' => 'pro']);
         $owner = User::factory()->create(['name' => 'Anita']);
         $member = User::factory()->create(['name' => 'Rakesh']);
 

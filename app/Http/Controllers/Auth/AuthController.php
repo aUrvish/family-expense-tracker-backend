@@ -110,7 +110,15 @@ class AuthController extends Controller
                         ]);
                     }
 
-                    $family = Family::findOrFail($invitation->family_id);
+                    $family = Family::where('id', $invitation->family_id)->lockForUpdate()->firstOrFail();
+                    $memberLimit = $family->planLimit('member_limit');
+
+                    if ($memberLimit !== null && $family->users()->count() >= $memberLimit) {
+                        throw ValidationException::withMessages([
+                            'invite_code' => [__('This family has reached its member limit.')],
+                        ]);
+                    }
+
                     $joinedFamily = $family;
                     $role = 'member';
                 } else {
@@ -195,10 +203,22 @@ class AuthController extends Controller
                 return $this->errorResponse(__('Invalid credentials.'), 401);
             }
 
+            $families = $user->families;
+            $accessibleFamilies = $families
+                ->filter(fn (Family $family): bool => $family->isUserWithinMemberLimit($user->id))
+                ->values();
+
+            if ($families->isNotEmpty() && $accessibleFamilies->isEmpty()) {
+                return $this->errorResponse(
+                    __('Your family has exceeded its member limit. Please ask the family owner to upgrade the plan.'),
+                    403
+                );
+            }
+
             return $this->successResponse([
                 'access_token' => $user->createToken('auth_token')->plainTextToken,
                 'user' => $user,
-                'families' => $user->families,
+                'families' => $accessibleFamilies,
             ], __('Login successful.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Login failed');

@@ -26,6 +26,13 @@ class FamilyInvitationController extends Controller
                 return $this->errorResponse(__('Only family owners can manage invitations.'), 403);
             }
 
+            $family = tenant();
+            $memberLimit = $family?->planLimit('member_limit');
+
+            if ($family && $memberLimit !== null && $family->users()->count() >= $memberLimit) {
+                return $this->errorResponse(__('This family has reached its member limit.'), 422);
+            }
+
             $code = 'inv_'.bin2hex(random_bytes(16));
 
             $invitation = FamilyInvitation::create([
