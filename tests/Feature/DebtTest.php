@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Debt;
+use App\Models\DebtSettlement;
 use App\Models\Family;
 use App\Models\Transaction;
 use App\Models\User;
@@ -643,5 +644,385 @@ class DebtTest extends TestCase
             ->assertJsonPath('data.person_name', 'Sam Updated')
             ->assertJsonPath('data.date', 1796428800)
             ->assertJsonPath('data.due_date', 1799020800);
+    }
+
+    public function test_updating_partially_settled_debt_preserves_settlement_records_and_syncs_visibility(): void
+    {
+        $family = Family::create(['name' => 'Partial Update Family']);
+        $user = User::create([
+            'name' => 'Alice',
+            'email' => 'alice.partial@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $debtId = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'person_name' => 'Bob',
+                'type' => 'lent',
+                'amount' => 100.00,
+                'visibility' => 'shared',
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        $settleTxId = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle", [
+                'amount' => 40.00,
+                'note' => 'First installment',
+            ])
+            ->assertOk()
+            ->json('data.settlement_transaction_id');
+
+        // Edit note and visibility without sending status
+        $updateResponse = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Robert',
+                'type' => 'lent',
+                'amount' => 100.00,
+                'note' => 'Updated note',
+                'visibility' => 'personal',
+            ]);
+
+        $updateResponse->assertOk()
+            ->assertJsonPath('data.person_name', 'Robert')
+            ->assertJsonPath('data.status', 'partially_settled')
+            ->assertJsonPath('data.settled_amount', 40)
+            ->assertJsonPath('data.remaining_amount', 60)
+            ->assertJsonPath('data.settlement_transaction_id', $settleTxId);
+
+        // Partial settlement transaction must remain active and sync visibility
+        $this->assertDatabaseHas('transactions', [
+            'id' => $settleTxId,
+            'amount' => 4000,
+            'visibility' => 'personal',
+            'deleted_at' => null,
+        ]);
+        $this->assertCount(1, DebtSettlement::where('debt_id', $debtId)->get());
+    }
+
+    public function test_updating_partially_settled_debt_rejects_amount_below_settled_and_type_change(): void
+    {
+        $family = Family::create(['name' => 'Guard Family']);
+        $user = User::create([
+            'name' => 'Alice',
+            'email' => 'alice.guard@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $debtId = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'person_name' => 'Carol',
+                'type' => 'lent',
+                'amount' => 100.00,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle", ['amount' => 60.00])
+            ->assertOk();
+
+        // Lowering amount below settled_amount (50 < 60) must fail with 422
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Carol',
+                'type' => 'lent',
+                'amount' => 50.00,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('status', false);
+
+        // Changing type while settlements exist must fail with 422
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Carol',
+                'type' => 'borrowed',
+                'amount' => 100.00,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('status', false);
+
+        // Reducing amount to exactly settled_amount marks it settled with zero remaining
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Carol',
+                'type' => 'lent',
+                'amount' => 60.00,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'settled')
+            ->assertJsonPath('data.settled_amount', 60)
+            ->assertJsonPath('data.remaining_amount', 0);
+    }
+
+    public function test_updating_settled_debt_with_multiple_settlements_preserves_totals_and_settles_only_delta(): void
+    {
+        $family = Family::create(['name' => 'Multi Settlement Family']);
+        $user = User::create([
+            'name' => 'Alice',
+            'email' => 'alice.multi@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $debtId = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'person_name' => 'Dan',
+                'type' => 'lent',
+                'amount' => 100.00,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle", ['amount' => 40.00])
+            ->assertOk();
+
+        $lastTxId = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle", ['amount' => 60.00])
+            ->assertOk()
+            ->json('data.settlement_transaction_id');
+
+        // Updating note at same amount must NOT overwrite the $60 settlement transaction to $100
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Daniel',
+                'type' => 'lent',
+                'amount' => 100.00,
+                'note' => 'Edited note',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'settled')
+            ->assertJsonPath('data.settled_amount', 100)
+            ->assertJsonPath('data.remaining_amount', 0);
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $lastTxId,
+            'amount' => 6000,
+        ]);
+        $this->assertSame(10000, (int) DebtSettlement::where('debt_id', $debtId)->sum('amount'));
+
+        // Raising amount without explicit status transitions to partially_settled with no new transaction
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Daniel',
+                'type' => 'lent',
+                'amount' => 150.00,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'partially_settled')
+            ->assertJsonPath('data.settled_amount', 100)
+            ->assertJsonPath('data.remaining_amount', 50);
+
+        $this->assertCount(2, DebtSettlement::where('debt_id', $debtId)->get());
+
+        // Explicitly passing status=settled creates a $50 delta settlement (total = $150)
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Daniel',
+                'type' => 'lent',
+                'amount' => 150.00,
+                'status' => 'settled',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'settled')
+            ->assertJsonPath('data.settled_amount', 150)
+            ->assertJsonPath('data.remaining_amount', 0);
+
+        $settlements = DebtSettlement::where('debt_id', $debtId)->get();
+        $this->assertCount(3, $settlements);
+        $this->assertSame(15000, (int) $settlements->sum('amount'));
+        $this->assertSame(
+            15000,
+            (int) Transaction::whereIn('id', $settlements->pluck('transaction_id'))->sum('amount')
+        );
+    }
+
+    public function test_reverting_debt_to_pending_cleans_all_settlements_and_resets_settled_amount(): void
+    {
+        $family = Family::create(['name' => 'Revert Family']);
+        $user = User::create([
+            'name' => 'Alice',
+            'email' => 'alice.revert@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $debtId = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'person_name' => 'Eve',
+                'type' => 'borrowed',
+                'amount' => 200.00,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        $tx1Id = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle", ['amount' => 75.00])
+            ->assertOk()
+            ->json('data.settlement_transaction_id');
+
+        $tx2Id = $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle", ['amount' => 125.00])
+            ->assertOk()
+            ->json('data.settlement_transaction_id');
+
+        $settlementIds = DebtSettlement::where('debt_id', $debtId)->pluck('id')->all();
+        $this->assertCount(2, $settlementIds);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/debt/save', [
+                'id' => $debtId,
+                'person_name' => 'Eve',
+                'type' => 'borrowed',
+                'amount' => 200.00,
+                'status' => 'pending',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.settled_amount', 0)
+            ->assertJsonPath('data.remaining_amount', 200)
+            ->assertJsonPath('data.settled_at', null)
+            ->assertJsonPath('data.settlement_transaction_id', null);
+
+        $this->assertSoftDeleted('transactions', ['id' => $tx1Id]);
+        $this->assertSoftDeleted('transactions', ['id' => $tx2Id]);
+        foreach ($settlementIds as $settlementId) {
+            $this->assertSoftDeleted('debt_settlements', ['id' => $settlementId]);
+        }
+
+        // Re-settling after revert starts fresh from full $200
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson("/api/debt/{$debtId}/settle")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'settled')
+            ->assertJsonPath('data.settled_amount', 200)
+            ->assertJsonPath('data.remaining_amount', 0);
+    }
+
+    public function test_debt_save_rejects_other_family_debt_id_and_delete_restore_keeps_settlements_consistent(): void
+    {
+        $familyA = Family::create(['name' => 'Family A']);
+        $familyB = Family::create(['name' => 'Family B']);
+
+        $alice = User::create([
+            'name' => 'Alice',
+            'email' => 'alice.iso@example.com',
+            'password' => 'secret123',
+        ]);
+        $familyA->users()->attach($alice->id, ['role' => 'owner']);
+        $aliceToken = $alice->createToken('auth_token')->plainTextToken;
+
+        $bob = User::create([
+            'name' => 'Bob',
+            'email' => 'bob.iso@example.com',
+            'password' => 'secret123',
+        ]);
+        $familyB->users()->attach($bob->id, ['role' => 'owner']);
+        $bobToken = $bob->createToken('auth_token')->plainTextToken;
+
+        $bobDebtId = $this->withToken($bobToken)
+            ->withHeader('X-Family-Id', $familyB->id)
+            ->postJson('/api/debt/save', [
+                'person_name' => 'Private Person',
+                'type' => 'lent',
+                'amount' => 300.00,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // Switch authenticated user cleanly between requests in the same test process
+        $this->app['auth']->forgetGuards();
+
+        // Family A probing Family B's debt id must fail identically to a missing id
+        $this->withToken($aliceToken)
+            ->withHeader('X-Family-Id', $familyA->id)
+            ->postJson('/api/debt/save', [
+                'id' => $bobDebtId,
+                'person_name' => 'Tampered',
+                'type' => 'lent',
+                'amount' => 1.00,
+            ])
+            ->assertStatus(422)
+            ->assertJsonStructure(['errors' => ['id']]);
+
+        $this->assertDatabaseHas('debts', [
+            'id' => $bobDebtId,
+            'family_id' => $familyB->id,
+            'person_name' => 'Private Person',
+            'amount' => 30000,
+        ]);
+
+        $this->app['auth']->forgetGuards();
+
+        // Settle Bob's debt partially, delete it, then restore it cleanly
+        $settleTxId = $this->withToken($bobToken)
+            ->withHeader('X-Family-Id', $familyB->id)
+            ->postJson("/api/debt/{$bobDebtId}/settle", ['amount' => 100.00])
+            ->assertOk()
+            ->json('data.settlement_transaction_id');
+
+        $settlementId = DebtSettlement::where('debt_id', $bobDebtId)->value('id');
+
+        $this->withToken($bobToken)
+            ->withHeader('X-Family-Id', $familyB->id)
+            ->deleteJson("/api/debt/{$bobDebtId}")
+            ->assertOk();
+
+        $this->assertSoftDeleted('debts', ['id' => $bobDebtId]);
+        $this->assertSoftDeleted('debt_settlements', ['id' => $settlementId]);
+        $this->assertSoftDeleted('transactions', ['id' => $settleTxId]);
+
+        $this->withToken($bobToken)
+            ->withHeader('X-Family-Id', $familyB->id)
+            ->postJson("/api/debt/{$bobDebtId}/restore")
+            ->assertOk();
+
+        $this->assertDatabaseHas('debts', [
+            'id' => $bobDebtId,
+            'status' => 'partially_settled',
+            'settled_amount' => 10000,
+            'deleted_at' => null,
+        ]);
+        $this->assertDatabaseHas('debt_settlements', [
+            'id' => $settlementId,
+            'deleted_at' => null,
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $settleTxId,
+            'deleted_at' => null,
+        ]);
     }
 }
