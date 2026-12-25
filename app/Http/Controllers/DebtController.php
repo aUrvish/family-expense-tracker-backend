@@ -100,7 +100,13 @@ class DebtController extends Controller
             }
 
             $validator = Validator::make($request->all(), [
-                'id' => ['nullable', 'integer', 'exists:debts,id'],
+                'id' => [
+                    'nullable',
+                    'integer',
+                    Rule::exists('debts', 'id')->where(function ($query) use ($familyId) {
+                        $query->where('family_id', $familyId)->whereNull('deleted_at');
+                    }),
+                ],
                 'person_name' => ['required', 'string', 'max:255'],
                 'type' => ['required', 'string', Rule::in(['lent', 'borrowed'])],
                 'amount' => ['required', 'numeric', 'gt:0'],
@@ -128,25 +134,38 @@ class DebtController extends Controller
             $validated = $validator->validated();
             $user = $request->user();
 
-            // Find existing debt for update or create a new instance
-            if (! empty($validated['id'])) {
-                $debt = Debt::where('family_id', $familyId)->find($validated['id']);
+            $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
+            $currencyService = app(CurrencyService::class);
 
-                if (! $debt || ($debt->visibility === 'personal' && $debt->user_id !== $user->id)) {
-                    return $this->errorResponse(__('Debt record not found.'), 404);
-                }
-            } else {
-                $debt = new Debt([
-                    'family_id' => $familyId,
-                    'user_id' => $user->id,
+            if (! $currencyService->hasValidPrecision($request->input('amount'), $currency)) {
+                $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
+
+                return $this->errorResponse(__('Validation failed.'), 422, [
+                    'amount' => [$decimals === 0
+                        ? __('The :attribute must be a whole number for :currency.', ['attribute' => 'amount', 'currency' => $currency])
+                        : __('The :attribute may not have more than :decimals decimal places for :currency.', ['attribute' => 'amount', 'decimals' => $decimals, 'currency' => $currency])],
                 ]);
             }
 
-            $response = DB::transaction(function () use ($debt, $validated, $familyId, $user, $request) {
+            $minorAmount = $currencyService->toMinorUnits($validated['amount'], $currency);
+
+            $response = DB::transaction(function () use ($validated, $familyId, $user, $request, $currency, $currencyService, $minorAmount) {
+                if (! empty($validated['id'])) {
+                    $debt = Debt::where('family_id', $familyId)->lockForUpdate()->find($validated['id']);
+
+                    if (! $debt || ($debt->visibility === 'personal' && $debt->user_id !== $user->id)) {
+                        return $this->errorResponse(__('Debt record not found.'), 404);
+                    }
+                } else {
+                    $debt = new Debt([
+                        'family_id' => $familyId,
+                        'user_id' => $user->id,
+                    ]);
+                }
+
                 $isNew = ! $debt->exists;
                 $type = $validated['type'];
                 $personName = $validated['person_name'];
-                $rawAmount = (float) $validated['amount'];
                 $note = $validated['note'] ?? null;
                 $date = $request->filled('date')
                     ? $this->parseDate($request->input('date'))->toDateString()
@@ -157,23 +176,33 @@ class DebtController extends Controller
                     : ($debt->exists && $debt->due_date ? $this->parseDate($debt->due_date)->toDateString() : null);
 
                 $visibility = $validated['visibility'] ?? ($debt->visibility ?? 'shared');
-                $status = $validated['status'] ?? ($debt->status ?? 'pending');
-                $categoryId = $validated['category_id'] ?? Category::where('slug', 'others')->value('id');
+                $existingStatus = $debt->exists ? $debt->status : 'pending';
+                $requestedStatus = $validated['status'] ?? null;
+                $status = $requestedStatus ?? $existingStatus;
+                $existingSettledMinor = $debt->exists ? (int) $debt->settled_amount : 0;
+                $existingSettlements = $debt->exists ? $debt->settlements()->with('transaction')->get() : collect();
+                $hasSettlementRecords = $existingSettlements->isNotEmpty();
 
-                $currency = strtoupper((string) (tenant('currency') ?: 'USD'));
-                $currencyService = app(CurrencyService::class);
+                if ($debt->exists && $status !== 'pending' && ($hasSettlementRecords || $existingStatus === 'partially_settled')) {
+                    if ($debt->type !== $type) {
+                        return $this->errorResponse(
+                            __('Cannot change debt type while settlements exist. Revert the debt to pending first.'),
+                            422
+                        );
+                    }
 
-                if (! $currencyService->hasValidPrecision($request->input('amount'), $currency)) {
-                    $decimals = $currencyService->getCurrencyModel($currency)?->decimal_places ?? 2;
+                    if ($existingSettledMinor > 0 && $minorAmount < $existingSettledMinor) {
+                        $settledFormatted = $currencyService->formatMajorAmount($existingSettledMinor, $currency);
 
-                    return $this->errorResponse(__('Validation failed.'), 422, [
-                        'amount' => [$decimals === 0
-                            ? __('The :attribute must be a whole number for :currency.', ['attribute' => 'amount', 'currency' => $currency])
-                            : __('The :attribute may not have more than :decimals decimal places for :currency.', ['attribute' => 'amount', 'decimals' => $decimals, 'currency' => $currency])],
-                    ]);
+                        return $this->errorResponse(
+                            __('Debt amount cannot be less than already settled amount of :amount.', ['amount' => $settledFormatted]),
+                            422
+                        );
+                    }
                 }
 
-                $minorAmount = $currencyService->toMinorUnits($validated['amount'], $currency);
+                $categoryId = $validated['category_id']
+                    ?? ($debt->exists ? ($debt->transaction?->category_id ?? Category::where('slug', 'others')->value('id')) : Category::where('slug', 'others')->value('id'));
 
                 // 1. Initial Transaction (Lent => expense, Borrowed => income)
                 $initialAction = $type === 'lent' ? 'Lent to' : 'Borrowed from';
@@ -193,33 +222,111 @@ class DebtController extends Controller
                     ]
                 );
 
-                // 2. Settlement Transaction (Lent => income, Borrowed => expense)
+                // 2. Settlement Transaction(s) (Lent => income, Borrowed => expense)
                 $settlementTxId = null;
                 $settledAt = null;
+                $settledAmount = 0;
 
-                if ($status === 'settled') {
+                if ($status === 'pending') {
+                    foreach ($existingSettlements as $settlement) {
+                        $settlement->transaction?->delete();
+                        $settlement->delete();
+                    }
+
+                    if ($debt->exists && $debt->settlement_transaction_id) {
+                        $debt->settlementTransaction()->first()?->delete();
+                    }
+                } elseif ($status === 'partially_settled') {
+                    foreach ($existingSettlements as $settlement) {
+                        if ($settlement->transaction && $settlement->transaction->visibility !== $visibility) {
+                            $settlement->transaction->update(['visibility' => $visibility]);
+                        }
+                    }
+
+                    if ($debt->settlementTransaction && $debt->settlementTransaction->visibility !== $visibility) {
+                        $debt->settlementTransaction->update(['visibility' => $visibility]);
+                    }
+
+                    $settlementTxId = $debt->settlement_transaction_id;
+                    $settledAmount = $existingSettledMinor;
+
+                    if ($minorAmount <= $existingSettledMinor && $existingSettledMinor > 0) {
+                        $status = 'settled';
+                        $settledAt = $debt->settled_at ?? now();
+                    } else {
+                        $settledAt = $debt->settled_at;
+                    }
+                } elseif ($status === 'settled') {
                     $settleAction = $type === 'lent' ? 'Received from' : 'Paid to';
                     $settleNote = $note ? "Settled: {$settleAction} {$personName}: {$note}" : "Settled: {$settleAction} {$personName}";
-                    $settledDate = $debt->settled_at ? $this->parseDate($debt->settled_at)->toDateString() : now()->toDateString();
 
-                    $settlementTx = Transaction::updateOrCreate(
-                        ['id' => $debt->settlement_transaction_id],
-                        [
-                            'family_id' => $familyId,
-                            'user_id' => $debt->user_id ?? $user->id,
-                            'category_id' => $categoryId,
-                            'type' => $type === 'lent' ? 'income' : 'expense',
-                            'amount' => $minorAmount,
-                            'date' => $settledDate,
-                            'note' => $settleNote,
-                            'visibility' => $visibility,
-                        ]
-                    );
+                    if ($hasSettlementRecords) {
+                        foreach ($existingSettlements as $settlement) {
+                            if ($settlement->transaction && $settlement->transaction->visibility !== $visibility) {
+                                $settlement->transaction->update(['visibility' => $visibility]);
+                            }
+                        }
 
-                    $settlementTxId = $settlementTx->id;
-                    $settledAt = $debt->settled_at ?? now();
-                } elseif ($debt->settlementTransaction) {
-                    $debt->settlementTransaction->delete();
+                        if ($minorAmount > $existingSettledMinor) {
+                            if ($requestedStatus === 'settled') {
+                                $deltaMinor = $minorAmount - $existingSettledMinor;
+                                $deltaDate = now();
+
+                                $deltaTx = Transaction::create([
+                                    'family_id' => $familyId,
+                                    'user_id' => $user->id,
+                                    'category_id' => $categoryId,
+                                    'type' => $type === 'lent' ? 'income' : 'expense',
+                                    'amount' => $deltaMinor,
+                                    'date' => $deltaDate->toDateString(),
+                                    'note' => $settleNote,
+                                    'visibility' => $visibility,
+                                ]);
+
+                                DebtSettlement::create([
+                                    'debt_id' => $debt->id,
+                                    'transaction_id' => $deltaTx->id,
+                                    'user_id' => $user->id,
+                                    'amount' => $deltaMinor,
+                                    'date' => $deltaDate->toDateString(),
+                                    'note' => $settleNote,
+                                ]);
+
+                                $settlementTxId = $deltaTx->id;
+                                $settledAt = $deltaDate;
+                                $settledAmount = $minorAmount;
+                            } else {
+                                $status = 'partially_settled';
+                                $settlementTxId = $debt->settlement_transaction_id;
+                                $settledAt = null;
+                                $settledAmount = $existingSettledMinor;
+                            }
+                        } else {
+                            $settlementTxId = $debt->settlement_transaction_id;
+                            $settledAt = $debt->settled_at ?? now();
+                            $settledAmount = $existingSettledMinor;
+                        }
+                    } else {
+                        $settledDate = $debt->settled_at ? $this->parseDate($debt->settled_at)->toDateString() : now()->toDateString();
+
+                        $settlementTx = Transaction::updateOrCreate(
+                            ['id' => $debt->settlement_transaction_id],
+                            [
+                                'family_id' => $familyId,
+                                'user_id' => $debt->user_id ?? $user->id,
+                                'category_id' => $categoryId,
+                                'type' => $type === 'lent' ? 'income' : 'expense',
+                                'amount' => $minorAmount,
+                                'date' => $settledDate,
+                                'note' => $settleNote,
+                                'visibility' => $visibility,
+                            ]
+                        );
+
+                        $settlementTxId = $settlementTx->id;
+                        $settledAt = $debt->settled_at ?? now();
+                        $settledAmount = $minorAmount;
+                    }
                 }
 
                 // 3. Save Debt
@@ -227,6 +334,7 @@ class DebtController extends Controller
                     'person_name' => $personName,
                     'type' => $type,
                     'amount' => $minorAmount,
+                    'settled_amount' => $settledAmount,
                     'date' => $date,
                     'due_date' => $dueDate,
                     'note' => $note,
@@ -450,18 +558,18 @@ class DebtController extends Controller
 
             $user = $request->user();
 
-            $debt = Debt::where('family_id', $familyId)->find($id);
+            $response = DB::transaction(function () use ($id, $familyId, $user) {
+                $debt = Debt::where('family_id', $familyId)->lockForUpdate()->find($id);
 
-            if (! $debt) {
-                return $this->errorResponse(__('Debt record not found.'), 404);
-            }
+                if (! $debt) {
+                    return $this->errorResponse(__('Debt record not found.'), 404);
+                }
 
-            // Personal debts can only be deleted by their creator
-            if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
-                return $this->errorResponse(__('Debt record not found.'), 404);
-            }
+                // Personal debts can only be deleted by their creator
+                if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
+                    return $this->errorResponse(__('Debt record not found.'), 404);
+                }
 
-            DB::transaction(function () use ($debt) {
                 if ($debt->transaction) {
                     $debt->transaction->delete();
                 }
@@ -476,11 +584,15 @@ class DebtController extends Controller
                 }
 
                 $debt->delete();
+
+                return $this->successResponse(null, $debt->type === 'lent' ? __('Lent record deleted successfully.') : __('Borrowed record deleted successfully.'));
             });
 
-            FamilyCache::bump($familyId);
+            if ($response->getStatusCode() < 400) {
+                FamilyCache::bump($familyId);
+            }
 
-            return $this->successResponse(null, $debt->type === 'lent' ? __('Lent record deleted successfully.') : __('Borrowed record deleted successfully.'));
+            return $response;
         } catch (Throwable $e) {
             return $this->handleException($e, 'Delete debt failed');
         }
@@ -500,17 +612,17 @@ class DebtController extends Controller
 
             $user = $request->user();
 
-            $debt = Debt::onlyTrashed()->where('family_id', $familyId)->find($id);
+            $response = DB::transaction(function () use ($id, $familyId, $user) {
+                $debt = Debt::onlyTrashed()->where('family_id', $familyId)->lockForUpdate()->find($id);
 
-            if (! $debt) {
-                return $this->errorResponse(__('Debt record not found.'), 404);
-            }
+                if (! $debt) {
+                    return $this->errorResponse(__('Debt record not found.'), 404);
+                }
 
-            if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
-                return $this->errorResponse(__('Debt record not found.'), 404);
-            }
+                if ($debt->visibility === 'personal' && $debt->user_id !== $user->id) {
+                    return $this->errorResponse(__('Debt record not found.'), 404);
+                }
 
-            DB::transaction(function () use ($debt) {
                 $debt->restore();
                 $debt->transaction()->withTrashed()->restore();
                 $debt->settlementTransaction()->withTrashed()->restore();
@@ -519,11 +631,15 @@ class DebtController extends Controller
                     $settlement->transaction()->withTrashed()->restore();
                     $settlement->restore();
                 }
+
+                return $this->successResponse(null, __('Debt restored successfully.'));
             });
 
-            FamilyCache::bump($familyId);
+            if ($response->getStatusCode() < 400) {
+                FamilyCache::bump($familyId);
+            }
 
-            return $this->successResponse(null, __('Debt restored successfully.'));
+            return $response;
         } catch (Throwable $e) {
             return $this->handleException($e, 'Restore debt failed');
         }
