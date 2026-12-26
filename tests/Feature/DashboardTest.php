@@ -510,4 +510,45 @@ class DashboardTest extends TestCase
             ->assertJsonCount(1, 'data.personal.recent_transactions')
             ->assertJsonPath('data.personal.recent_transactions.0.type', 'income');
     }
+
+    public function test_dashboard_includes_income_and_balance_summary_for_new_layout(): void
+    {
+        $family = Family::create(['name' => 'Kapih Family', 'currency' => 'INR']);
+        $user = User::create([
+            'name' => 'Urvish Mandaliya',
+            'email' => 'urvish@example.com',
+            'password' => 'secret123',
+        ]);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $expenseCategory = Category::create(['name' => 'Food', 'slug' => 'food', 'type' => 'expense', 'icon' => 'utensils', 'color' => '#EA580C']);
+        $incomeCategory = Category::create(['name' => 'Salary', 'slug' => 'salary', 'type' => 'income', 'icon' => 'wallet', 'color' => '#10B981']);
+
+        // Shared income: 45,000.00 across 2 sources
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $incomeCategory->id, 'type' => 'income', 'amount' => 4000000, 'date' => now()->toDateString(), 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $incomeCategory->id, 'type' => 'income', 'amount' => 500000, 'date' => now()->toDateString(), 'visibility' => 'shared']);
+
+        // Shared expense: 18,446.00 -> balance left = 26,554.00 (59.01%)
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $expenseCategory->id, 'type' => 'expense', 'amount' => 1844600, 'date' => now()->toDateString(), 'visibility' => 'shared']);
+
+        // Personal income: 1,000.00, personal expense: 250.00 -> balance = 750.00 (75%)
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $incomeCategory->id, 'type' => 'income', 'amount' => 100000, 'date' => now()->toDateString(), 'visibility' => 'personal']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $expenseCategory->id, 'type' => 'expense', 'amount' => 25000, 'date' => now()->toDateString(), 'visibility' => 'personal']);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.household.total_spend', 18446)
+            ->assertJsonPath('data.household.total_income', 45000)
+            ->assertJsonPath('data.household.income_sources_count', 2)
+            ->assertJsonPath('data.household.balance', 26554)
+            ->assertJsonPath('data.household.balance_percentage', 59.01)
+            ->assertJsonPath('data.personal.total_spend', 250)
+            ->assertJsonPath('data.personal.total_income', 1000)
+            ->assertJsonPath('data.personal.income_sources_count', 1)
+            ->assertJsonPath('data.personal.balance', 750)
+            ->assertJsonPath('data.personal.balance_percentage', 75);
+    }
 }
