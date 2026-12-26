@@ -48,7 +48,7 @@ class DashboardController extends Controller
                     ];
                 };
 
-                // 1. Household shared spend for the given month
+                // 1. Household shared spend & income for the given month
                 $householdMinor = (int) Transaction::where('family_id', $familyId)
                     ->where('visibility', 'shared')
                     ->where('type', 'expense')
@@ -57,6 +57,23 @@ class DashboardController extends Controller
                     ->sum('amount');
 
                 $household = $formatSummary($householdMinor);
+
+                $householdIncomeStats = Transaction::where('family_id', $familyId)
+                    ->where('visibility', 'shared')
+                    ->where('type', 'income')
+                    ->whereYear('date', $year)
+                    ->whereMonth('date', $month)
+                    ->selectRaw('COALESCE(SUM(amount), 0) as total, COUNT(*) as sources_count')
+                    ->first();
+
+                $householdIncomeMinor = (int) ($householdIncomeStats->total ?? 0);
+                $householdIncomeSources = (int) ($householdIncomeStats->sources_count ?? 0);
+                $householdIncome = $formatSummary($householdIncomeMinor);
+                $householdBalanceMinor = $householdIncomeMinor - $householdMinor;
+                $householdBalance = $formatSummary($householdBalanceMinor);
+                $householdBalancePct = $householdIncomeMinor > 0
+                    ? round(($householdBalanceMinor / $householdIncomeMinor) * 100, 2)
+                    : 0.0;
 
                 // 2. Household spend by member (single grouped SQL query)
                 $memberTotals = Transaction::where('family_id', $familyId)
@@ -97,7 +114,7 @@ class DashboardController extends Controller
                     return $b['amount'] <=> $a['amount'];
                 });
 
-                // 3. Personal spend for the current user
+                // 3. Personal spend & income for the current user
                 $personalMinor = (int) Transaction::where('family_id', $familyId)
                     ->where('user_id', $user->id)
                     ->where('visibility', 'personal')
@@ -107,6 +124,24 @@ class DashboardController extends Controller
                     ->sum('amount');
 
                 $personal = $formatSummary($personalMinor);
+
+                $personalIncomeStats = Transaction::where('family_id', $familyId)
+                    ->where('user_id', $user->id)
+                    ->where('visibility', 'personal')
+                    ->where('type', 'income')
+                    ->whereYear('date', $year)
+                    ->whereMonth('date', $month)
+                    ->selectRaw('COALESCE(SUM(amount), 0) as total, COUNT(*) as sources_count')
+                    ->first();
+
+                $personalIncomeMinor = (int) ($personalIncomeStats->total ?? 0);
+                $personalIncomeSources = (int) ($personalIncomeStats->sources_count ?? 0);
+                $personalIncome = $formatSummary($personalIncomeMinor);
+                $personalBalanceMinor = $personalIncomeMinor - $personalMinor;
+                $personalBalance = $formatSummary($personalBalanceMinor);
+                $personalBalancePct = $personalIncomeMinor > 0
+                    ? round(($personalBalanceMinor / $personalIncomeMinor) * 100, 2)
+                    : 0.0;
 
                 // Helper to format a recent transaction
                 $formatRecent = function ($tx) use ($currencyService, $currency): array {
@@ -153,6 +188,12 @@ class DashboardController extends Controller
                 $householdData = [
                     'total_spend' => $household['amount'],
                     'display' => $household['display'],
+                    'total_income' => $householdIncome['amount'],
+                    'income_display' => $householdIncome['display'],
+                    'income_sources_count' => $householdIncomeSources,
+                    'balance' => $householdBalance['amount'],
+                    'balance_display' => $householdBalance['display'],
+                    'balance_percentage' => $householdBalancePct,
                     'credit_debit' => app(CreditDebitService::class)->calculateForFamily($familyId, currency: $currency),
                     'members' => $membersSpend,
                     'recent_transactions' => $recentHouseholdTransactions,
@@ -187,6 +228,12 @@ class DashboardController extends Controller
                     'personal' => [
                         'total_spend' => $personal['amount'],
                         'display' => $personal['display'],
+                        'total_income' => $personalIncome['amount'],
+                        'income_display' => $personalIncome['display'],
+                        'income_sources_count' => $personalIncomeSources,
+                        'balance' => $personalBalance['amount'],
+                        'balance_display' => $personalBalance['display'],
+                        'balance_percentage' => $personalBalancePct,
                         'recent_transactions' => $recentPersonalTransactions,
                     ],
                 ];
