@@ -120,6 +120,20 @@ class CategorySeeder extends Seeder
                 'color' => '#D946EF',
             ],
             [
+                'name' => 'EMI',
+                'slug' => 'emi',
+                'type' => 'expense',
+                'icon' => 'credit-card',
+                'color' => '#0D9488',
+            ],
+            [
+                'name' => 'Travel/Commute',
+                'slug' => 'travel-commute',
+                'type' => 'expense',
+                'icon' => 'car',
+                'color' => '#0284C7',
+            ],
+            [
                 'name' => 'Others',
                 'slug' => 'others',
                 'type' => 'expense',

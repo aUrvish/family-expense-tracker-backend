@@ -448,7 +448,8 @@ class DashboardTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.household.credit_debit.you_will_get', 12500)
             ->assertJsonPath('data.household.credit_debit.you_will_give', 4000)
-            ->assertJsonMissingPath('data.personal.credit_debit');
+            ->assertJsonPath('data.personal.credit_debit.you_will_get', 1200)
+            ->assertJsonPath('data.personal.credit_debit.you_will_give', 0);
     }
 
     public function test_dashboard_recent_transactions_include_both_expense_and_income_up_to_ten(): void
@@ -536,6 +537,9 @@ class DashboardTest extends TestCase
         Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $incomeCategory->id, 'type' => 'income', 'amount' => 100000, 'date' => now()->toDateString(), 'visibility' => 'personal']);
         Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $expenseCategory->id, 'type' => 'expense', 'amount' => 25000, 'date' => now()->toDateString(), 'visibility' => 'personal']);
 
+        // Personal credit/debit
+        Debt::create(['family_id' => $family->id, 'user_id' => $user->id, 'person_name' => 'Rahul', 'type' => 'lent', 'amount' => 50000, 'date' => now()->toDateString(), 'visibility' => 'personal', 'status' => 'pending']);
+
         $this->withToken($token)
             ->withHeader('X-Family-Id', $family->id)
             ->getJson('/api/dashboard')
@@ -549,6 +553,8 @@ class DashboardTest extends TestCase
             ->assertJsonPath('data.personal.total_income', 1000)
             ->assertJsonPath('data.personal.income_sources_count', 1)
             ->assertJsonPath('data.personal.balance', 750)
-            ->assertJsonPath('data.personal.balance_percentage', 75);
+            ->assertJsonPath('data.personal.balance_percentage', 75)
+            ->assertJsonPath('data.personal.credit_debit.you_will_get', 500)
+            ->assertJsonPath('data.personal.credit_debit.you_will_give', 0);
     }
 }

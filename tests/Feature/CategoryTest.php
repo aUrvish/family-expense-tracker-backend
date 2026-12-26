@@ -135,21 +135,21 @@ class CategoryTest extends TestCase
         $family->users()->attach($user->id, ['role' => 'owner']);
         $token = $user->createToken('auth_token')->plainTextToken;
 
-        // Without type -> all 24 seeded categories (16 expense + 8 income)
+        // Without type -> all 26 seeded categories (18 expense + 8 income)
         $allRes = $this->withToken($token)
             ->withHeader('X-Family-Id', $family->id)
             ->getJson('/api/category');
 
         $allRes->assertStatus(200)
-            ->assertJsonCount(24, 'data');
+            ->assertJsonCount(26, 'data');
 
-        // Filter by type=expense -> 16
+        // Filter by type=expense -> 18
         $expenseRes = $this->withToken($token)
             ->withHeader('X-Family-Id', $family->id)
             ->getJson('/api/category?type=expense');
 
         $expenseRes->assertStatus(200)
-            ->assertJsonCount(16, 'data');
+            ->assertJsonCount(18, 'data');
         $this->assertTrue(collect($expenseRes->json('data'))->every(fn ($c) => $c['type'] === 'expense'));
 
         // Filter by type=income -> 8

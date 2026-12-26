@@ -234,6 +234,7 @@ class DashboardController extends Controller
                         'balance' => $personalBalance['amount'],
                         'balance_display' => $personalBalance['display'],
                         'balance_percentage' => $personalBalancePct,
+                        'credit_debit' => app(CreditDebitService::class)->calculateForFamily($familyId, 'personal', $user->id, $currency),
                         'recent_transactions' => $recentPersonalTransactions,
                     ],
                 ];
