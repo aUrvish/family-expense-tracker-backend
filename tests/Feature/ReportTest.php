@@ -407,4 +407,77 @@ class ReportTest extends TestCase
             ->assertJsonCount(0, 'data.by_member')
             ->assertJsonCount(1, 'data.by_category');
     }
+
+    public function test_v2_reports_handles_empty_month_negative_balance_and_cache_isolation(): void
+    {
+        $family = Family::create(['name' => 'Test Family', 'currency' => 'INR']);
+        $user = User::create(['name' => 'Urvish', 'email' => 'urvish.edge@example.com', 'password' => 'secret123']);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $food = Category::create(['name' => 'Food', 'slug' => 'food', 'type' => 'expense', 'color' => '#F97316']);
+        $salary = Category::create(['name' => 'Salary', 'slug' => 'salary', 'type' => 'income', 'color' => '#10B981']);
+
+        // 1. Empty month -> zero totals, null biggest_category, empty by_category
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=1&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_income', 0)
+            ->assertJsonPath('data.summary.total_spend', 0)
+            ->assertJsonPath('data.summary.balance', 0)
+            ->assertJsonPath('data.summary.saved_percentage', 0)
+            ->assertJsonPath('data.summary.daily_average', 0)
+            ->assertJsonPath('data.biggest_category', null)
+            ->assertJsonCount(0, 'data.by_category');
+
+        // 2. Overspent month (spending > income) -> negative balance and negative saved_percentage
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $salary->id, 'type' => 'income', 'amount' => 100000, 'date' => '2026-12-05', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $food->id, 'type' => 'expense', 'amount' => 150000, 'date' => '2026-12-10', 'visibility' => 'shared']);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.balance', -500)
+            ->assertJsonPath('data.summary.saved_percentage', -50);
+
+        // 3. Cache isolation (income vs expense, personal vs household) & invalidation on write
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=income')
+            ->assertOk()
+            ->assertJsonPath('data.type', 'income')
+            ->assertJsonPath('data.by_category.0.name', 'Salary');
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=personal&type=expense&visibility=personal')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_spend', 0);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=personal&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_spend', 1500);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/transaction/save', [
+                'category_id' => $food->id,
+                'type' => 'expense',
+                'amount' => '500.00',
+                'date' => '2026-12-12',
+                'visibility' => 'shared',
+            ])
+            ->assertStatus(201);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_spend', 2000)
+            ->assertJsonPath('data.summary.balance', -1000);
+    }
 }
