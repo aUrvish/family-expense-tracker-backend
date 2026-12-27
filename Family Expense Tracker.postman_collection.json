@@ -1245,6 +1245,63 @@
           }
         },
         {
+          "name": "Get report analytics v2",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Family-Id",
+                "value": "{{familyId}}",
+                "description": "Family UUID returned by registration/login."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v2/reports?month={{month}}&year={{year}}&scope=household&type=expense",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v2",
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "{{month}}",
+                  "disabled": false
+                },
+                {
+                  "key": "year",
+                  "value": "{{year}}",
+                  "disabled": false
+                },
+                {
+                  "key": "scope",
+                  "value": "household",
+                  "disabled": false
+                },
+                {
+                  "key": "type",
+                  "value": "expense",
+                  "disabled": false,
+                  "description": "expense (Spending) or income (Income)"
+                },
+                {
+                  "key": "visibility",
+                  "value": "all",
+                  "disabled": true,
+                  "description": "Optional visibility filter for personal scope: all, shared, or personal"
+                }
+              ]
+            },
+            "description": "Returns v2 report analytics including income/balance summary, daily average, biggest category/source, member breakdown, and category/source distribution."
+          }
+        },
+        {
           "name": "Export report CSV",
           "request": {
             "method": "GET",

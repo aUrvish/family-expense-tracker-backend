@@ -336,4 +336,148 @@ class ReportTest extends TestCase
             ->assertJsonMissingPath('data.visibility')
             ->assertJsonMissingPath('data.visibility_breakdown');
     }
+
+    public function test_v2_reports_returns_spending_and_income_analytics_for_household_and_personal(): void
+    {
+        $family = Family::create(['name' => 'Kapih Family', 'currency' => 'INR']);
+
+        $urvish = User::create(['name' => 'Urvish', 'email' => 'urvish@example.com', 'password' => 'secret123']);
+        $ashish = User::create(['name' => 'Ashish', 'email' => 'ashish@example.com', 'password' => 'secret123']);
+        $family->users()->attach($urvish->id, ['role' => 'owner']);
+        $family->users()->attach($ashish->id, ['role' => 'member']);
+        $token = $urvish->createToken('auth_token')->plainTextToken;
+
+        $rent = Category::create(['name' => 'Rent', 'slug' => 'rent', 'type' => 'expense', 'color' => '#64748B']);
+        $bills = Category::create(['name' => 'Bills', 'slug' => 'bills', 'type' => 'expense', 'color' => '#3B82F6']);
+        $salary = Category::create(['name' => 'Salary', 'slug' => 'salary', 'type' => 'income', 'color' => '#10B981']);
+        $rental = Category::create(['name' => 'Rental', 'slug' => 'rental', 'type' => 'income', 'color' => '#F59E0B']);
+
+        // Shared income: 45,000 (Urvish 42,000 + Ashish 3,000) across 2 entries
+        Transaction::create(['family_id' => $family->id, 'user_id' => $urvish->id, 'category_id' => $salary->id, 'type' => 'income', 'amount' => 4200000, 'date' => '2026-12-05', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $ashish->id, 'category_id' => $rental->id, 'type' => 'income', 'amount' => 300000, 'date' => '2026-12-10', 'visibility' => 'shared']);
+
+        // Shared expenses: 20,000 (Urvish 7,000 Bills + Ashish 13,000 Rent)
+        Transaction::create(['family_id' => $family->id, 'user_id' => $urvish->id, 'category_id' => $bills->id, 'type' => 'expense', 'amount' => 700000, 'date' => '2026-12-08', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $ashish->id, 'category_id' => $rent->id, 'type' => 'expense', 'amount' => 1300000, 'date' => '2026-12-12', 'visibility' => 'shared']);
+
+        // Personal expense for Urvish (must not affect household)
+        Transaction::create(['family_id' => $family->id, 'user_id' => $urvish->id, 'category_id' => $bills->id, 'type' => 'expense', 'amount' => 50000, 'date' => '2026-12-15', 'visibility' => 'personal']);
+
+        // 1. Household Spending (type=expense)
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'household')
+            ->assertJsonPath('data.type', 'expense')
+            ->assertJsonPath('data.summary.total_income', 45000)
+            ->assertJsonPath('data.summary.total_spend', 20000)
+            ->assertJsonPath('data.summary.balance', 25000)
+            ->assertJsonPath('data.summary.saved_percentage', 55.56)
+            ->assertJsonPath('data.summary.entries_count', 2)
+            ->assertJsonPath('data.biggest_category.name', 'Rent')
+            ->assertJsonPath('data.biggest_category.percentage', 65)
+            ->assertJsonPath('data.by_member.0.display_name', 'You')
+            ->assertJsonPath('data.by_member.0.amount', 7000)
+            ->assertJsonPath('data.by_member.1.name', 'Ashish')
+            ->assertJsonPath('data.by_member.1.amount', 13000)
+            ->assertJsonCount(2, 'data.by_category');
+
+        // 2. Household Income (type=income)
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=income')
+            ->assertOk()
+            ->assertJsonPath('data.type', 'income')
+            ->assertJsonPath('data.summary.entries_count', 2)
+            ->assertJsonPath('data.biggest_category.name', 'Salary')
+            ->assertJsonPath('data.by_member.0.display_name', 'You')
+            ->assertJsonPath('data.by_member.0.amount', 42000)
+            ->assertJsonPath('data.by_member.1.name', 'Ashish')
+            ->assertJsonPath('data.by_member.1.amount', 3000)
+            ->assertJsonCount(2, 'data.by_category');
+
+        // 3. Personal scope -> by_member empty, includes only Urvish's personal expenses when visibility=personal
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=personal&type=expense&visibility=personal')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'personal')
+            ->assertJsonPath('data.summary.total_spend', 500)
+            ->assertJsonCount(0, 'data.by_member')
+            ->assertJsonCount(1, 'data.by_category');
+    }
+
+    public function test_v2_reports_handles_empty_month_negative_balance_and_cache_isolation(): void
+    {
+        $family = Family::create(['name' => 'Test Family', 'currency' => 'INR']);
+        $user = User::create(['name' => 'Urvish', 'email' => 'urvish.edge@example.com', 'password' => 'secret123']);
+        $family->users()->attach($user->id, ['role' => 'owner']);
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        $food = Category::create(['name' => 'Food', 'slug' => 'food', 'type' => 'expense', 'color' => '#F97316']);
+        $salary = Category::create(['name' => 'Salary', 'slug' => 'salary', 'type' => 'income', 'color' => '#10B981']);
+
+        // 1. Empty month -> zero totals, null biggest_category, empty by_category
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=1&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_income', 0)
+            ->assertJsonPath('data.summary.total_spend', 0)
+            ->assertJsonPath('data.summary.balance', 0)
+            ->assertJsonPath('data.summary.saved_percentage', 0)
+            ->assertJsonPath('data.summary.daily_average', 0)
+            ->assertJsonPath('data.biggest_category', null)
+            ->assertJsonCount(0, 'data.by_category');
+
+        // 2. Overspent month (spending > income) -> negative balance and negative saved_percentage
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $salary->id, 'type' => 'income', 'amount' => 100000, 'date' => '2026-12-05', 'visibility' => 'shared']);
+        Transaction::create(['family_id' => $family->id, 'user_id' => $user->id, 'category_id' => $food->id, 'type' => 'expense', 'amount' => 150000, 'date' => '2026-12-10', 'visibility' => 'shared']);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.balance', -500)
+            ->assertJsonPath('data.summary.saved_percentage', -50);
+
+        // 3. Cache isolation (income vs expense, personal vs household) & invalidation on write
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=income')
+            ->assertOk()
+            ->assertJsonPath('data.type', 'income')
+            ->assertJsonPath('data.by_category.0.name', 'Salary');
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=personal&type=expense&visibility=personal')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_spend', 0);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=personal&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_spend', 1500);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->postJson('/api/transaction/save', [
+                'category_id' => $food->id,
+                'type' => 'expense',
+                'amount' => '500.00',
+                'date' => '2026-12-12',
+                'visibility' => 'shared',
+            ])
+            ->assertStatus(201);
+
+        $this->withToken($token)
+            ->withHeader('X-Family-Id', $family->id)
+            ->getJson('/api/v2/reports?month=12&year=2026&scope=household&type=expense')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_spend', 2000)
+            ->assertJsonPath('data.summary.balance', -1000);
+    }
 }

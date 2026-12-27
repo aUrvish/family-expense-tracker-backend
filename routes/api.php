@@ -89,6 +89,7 @@ Route::middleware(['auth:sanctum', IdentifyFamily::class])->group(function () {
 
     Route::controller(ReportController::class)->group(function () {
         Route::get('/reports', 'index')->name('reports.index');
+        Route::get('/v2/reports', 'v2')->name('reports.v2');
         Route::get('/reports/export', 'export')->name('reports.export');
     });
 
