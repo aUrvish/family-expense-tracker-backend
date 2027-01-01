@@ -26,6 +26,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $language
  * @property bool $family_spend_alerts
  * @property bool $budget_alerts
+ * @property int $family_limit
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $remember_token
@@ -35,7 +36,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property-read Collection<int, Transaction> $transactions
  * @property-read Collection<int, Debt> $debts
  */
-#[Fillable(['name', 'email', 'password', 'language', 'family_spend_alerts', 'budget_alerts'])]
+#[Fillable(['name', 'email', 'password', 'language', 'family_spend_alerts', 'budget_alerts', 'family_limit'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -83,6 +84,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'family_spend_alerts' => 'boolean',
             'budget_alerts' => 'boolean',
+            'family_limit' => 'integer',
             'created_at' => 'timestamp',
             'updated_at' => 'timestamp',
         ];

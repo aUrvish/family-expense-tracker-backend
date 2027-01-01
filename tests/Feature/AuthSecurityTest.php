@@ -228,6 +228,8 @@ class AuthSecurityTest extends TestCase
 
     public function test_family_invitation_creation_and_registration(): void
     {
+        $this->family->update(['plan' => 'pro']);
+
         // 1. Owner generates an invitation (48-hour expiration)
         $createRes = $this->withToken($this->token)
             ->withHeader('X-Family-Id', $this->family->id)

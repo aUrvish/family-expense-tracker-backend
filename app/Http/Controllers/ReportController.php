@@ -57,6 +57,12 @@ class ReportController extends Controller
                 $baseQuery = Transaction::where('family_id', $familyId)
                     ->where('type', 'expense');
 
+                $historyDays = tenant()?->planLimit('history_days');
+
+                if ($historyDays !== null) {
+                    $baseQuery->where('date', '>=', now()->subDays($historyDays)->startOfDay());
+                }
+
                 if ($isPersonal) {
                     $baseQuery->where('user_id', $user->id);
 
@@ -234,6 +240,12 @@ class ReportController extends Controller
                 ->whereMonth('date', $month)
                 ->with(['category', 'user'])
                 ->orderBy('date');
+
+            $historyDays = tenant()?->planLimit('history_days');
+
+            if ($historyDays !== null) {
+                $query->where('date', '>=', now()->subDays($historyDays)->startOfDay());
+            }
 
             if ($isPersonal) {
                 $query->where('user_id', $user->id);

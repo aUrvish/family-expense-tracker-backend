@@ -17,6 +17,10 @@ use Stancl\Tenancy\Database\Models\Tenant;
  * @property string $id Unique UUID string identifying the family tenant
  * @property string $name Display name of the family
  * @property string $currency Preferred family currency code
+ * @property string $plan Subscription plan ('free', 'pro', or 'max')
+ * @property int|null $member_limit_override Optional manual member limit override
+ * @property int|null $recurring_limit_override Optional manual active recurring transaction limit override
+ * @property int|null $history_days_override Optional manual ledger history days override
  * @property array<string, mixed>|null $data Additional tenant attributes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -42,7 +46,67 @@ class Family extends Tenant
      */
     public static function getCustomColumns(): array
     {
-        return ['id', 'name', 'currency'];
+        return [
+            'id',
+            'name',
+            'currency',
+            'plan',
+            'member_limit_override',
+            'recurring_limit_override',
+            'history_days_override',
+        ];
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'member_limit_override' => 'integer',
+            'recurring_limit_override' => 'integer',
+            'history_days_override' => 'integer',
+        ];
+    }
+
+    /**
+     * Determine whether the given user falls within this family's active member limit (oldest joined first).
+     */
+    public function isUserWithinMemberLimit(int $userId): bool
+    {
+        $limit = $this->planLimit('member_limit');
+
+        if ($limit === null) {
+            return true;
+        }
+
+        $allowedUserIds = $this->users()
+            ->orderBy('family_user.created_at')
+            ->orderBy('family_user.id')
+            ->limit($limit)
+            ->pluck('users.id')
+            ->all();
+
+        return in_array($userId, $allowedUserIds, true);
+    }
+
+    /**
+     * Get a plan limit for this family (database override first, then plan config; null = unlimited).
+     */
+    public function planLimit(string $key): ?int
+    {
+        $override = $this->{"{$key}_override"};
+
+        if ($override !== null) {
+            return (int) $override;
+        }
+
+        $plan = $this->plan ?: 'free';
+        $limits = config("revenuecat.plans.{$plan}", config('revenuecat.plans.free'));
+
+        return isset($limits[$key]) ? (int) $limits[$key] : null;
     }
 
     /**

@@ -199,6 +199,19 @@ class RecurringTransactionController extends Controller
                     }
                 }
 
+                $effectiveStatus = $validated['status'] ?? $recurring->status;
+                $recurringLimit = tenant()?->planLimit('recurring_limit');
+
+                if ($effectiveStatus === 'active' && $recurring->status !== 'active' && $recurringLimit !== null) {
+                    $activeCount = RecurringTransaction::where('family_id', $familyId)
+                        ->where('status', 'active')
+                        ->count();
+
+                    if ($activeCount >= $recurringLimit) {
+                        return $this->errorResponse(__('This family has reached its active recurring transaction limit.'), 422);
+                    }
+                }
+
                 $recurring->update($updateData);
                 FamilyCache::bump($familyId);
 
@@ -216,6 +229,19 @@ class RecurringTransactionController extends Controller
                 return $this->errorResponse(__('Validation error.'), 422, [
                     'category_id' => [__('The selected category type does not match the recurring transaction type.')],
                 ]);
+            }
+
+            $targetStatus = $validated['status'] ?? 'active';
+            $recurringLimit = tenant()?->planLimit('recurring_limit');
+
+            if ($targetStatus === 'active' && $recurringLimit !== null) {
+                $activeCount = RecurringTransaction::where('family_id', $familyId)
+                    ->where('status', 'active')
+                    ->count();
+
+                if ($activeCount >= $recurringLimit) {
+                    return $this->errorResponse(__('This family has reached its active recurring transaction limit.'), 422);
+                }
             }
 
             $startDate = Carbon::parse($validated['start_date'])->toDateString();
@@ -366,6 +392,20 @@ class RecurringTransactionController extends Controller
 
             if ($recurring->visibility === 'personal' && $recurring->user_id !== $user->id) {
                 return $this->errorResponse(__('Recurring transaction not found.'), 404);
+            }
+
+            if ($recurring->status === 'active') {
+                $recurringLimit = tenant()?->planLimit('recurring_limit');
+
+                if ($recurringLimit !== null) {
+                    $activeCount = RecurringTransaction::where('family_id', $familyId)
+                        ->where('status', 'active')
+                        ->count();
+
+                    if ($activeCount >= $recurringLimit) {
+                        return $this->errorResponse(__('This family has reached its active recurring transaction limit.'), 422);
+                    }
+                }
             }
 
             $recurring->restore();
