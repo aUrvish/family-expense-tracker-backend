@@ -31,8 +31,8 @@ class MultiFamilySupportTest extends TestCase
         $token = $regRes->json('data.access_token');
         $primaryFamilyId = $regRes->json('data.families.0.id');
 
-        // Requires X-Family-Id header
-        $this->withToken($token)->getJson('/api/families')->assertStatus(400);
+        // Token bound at registration works without X-Family-Id header
+        $this->withToken($token)->getJson('/api/families')->assertStatus(200);
 
         // Create second family via authenticated endpoint (name only)
         $createRes = $this->withToken($token)
@@ -194,7 +194,6 @@ class MultiFamilySupportTest extends TestCase
 
         // Access Family A -> 200 and role is owner
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $familyA->id)
             ->getJson('/api/profile')
             ->assertStatus(200)
             ->assertJsonPath('data.user.family.id', $familyA->id)
@@ -202,13 +201,17 @@ class MultiFamilySupportTest extends TestCase
 
         // Owner can create invitation in Family A
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $familyA->id)
             ->postJson('/api/family/invitations')
             ->assertStatus(201);
 
         // Switch to Family B -> 200 and role is member
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $familyB->id)
+            ->postJson('/api/families/switch', ['family_id' => $familyB->id])
+            ->assertStatus(200);
+
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($token)
             ->getJson('/api/profile')
             ->assertStatus(200)
             ->assertJsonPath('data.user.family.id', $familyB->id)
@@ -216,14 +219,12 @@ class MultiFamilySupportTest extends TestCase
 
         // Member cannot create invitation in Family B -> 403
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $familyB->id)
             ->postJson('/api/family/invitations')
             ->assertStatus(403);
 
         // Non-member family -> 403
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $strangerFamily->id)
-            ->getJson('/api/dashboard')
+            ->postJson('/api/families/switch', ['family_id' => $strangerFamily->id])
             ->assertStatus(403);
 
         // Tenant data isolation when switching families
@@ -239,7 +240,6 @@ class MultiFamilySupportTest extends TestCase
         ]);
 
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $familyB->id)
             ->getJson('/api/transaction')
             ->assertStatus(200)
             ->assertJsonCount(0, 'data.data');

@@ -156,12 +156,16 @@ class SettingsTest extends TestCase
     {
         $this->getJson('/api/locale')->assertStatus(401);
 
-        $this->withToken($this->ownerToken)
+        $unboundUser = User::factory()->create();
+        $unboundToken = $unboundUser->createToken('unbound')->plainTextToken;
+
+        $this->withToken($unboundToken)
             ->getJson('/api/locale')
             ->assertStatus(400);
 
+        $this->app['auth']->forgetGuards();
+
         $response = $this->withToken($this->ownerToken)
-            ->withHeader('X-Family-Id', $this->family->id)
             ->getJson('/api/locale');
 
         $response->assertOk()

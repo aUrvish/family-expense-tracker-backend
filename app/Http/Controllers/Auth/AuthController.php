@@ -83,9 +83,9 @@ class AuthController extends Controller
 
             $data = $validator->validated();
 
-            $joinedFamily = null;
+            $registeredFamily = null;
 
-            $user = DB::transaction(function () use ($data, &$joinedFamily) {
+            $user = DB::transaction(function () use ($data, &$registeredFamily) {
                 $hasInviteCode = ! empty($data['invite_code']);
 
                 if (User::where('email', $data['email'])->exists()) {
@@ -111,7 +111,6 @@ class AuthController extends Controller
                     }
 
                     $family = Family::findOrFail($invitation->family_id);
-                    $joinedFamily = $family;
                     $role = 'member';
                 } else {
                     $family = Family::create([
@@ -121,6 +120,8 @@ class AuthController extends Controller
 
                     $role = 'owner';
                 }
+
+                $registeredFamily = $family;
 
                 $user = User::create([
                     'name' => trim($data['name']),
@@ -133,10 +134,10 @@ class AuthController extends Controller
                 return $user;
             });
 
-            if ($joinedFamily) {
-                FamilyCache::bump($joinedFamily->id);
+            if ($registeredFamily && $user->families()->where('families.id', $registeredFamily->id)->wherePivot('role', 'member')->exists()) {
+                FamilyCache::bump($registeredFamily->id);
 
-                $ownerIds = $joinedFamily->users()
+                $ownerIds = $registeredFamily->users()
                     ->wherePivot('role', 'owner')
                     ->where('users.id', '!=', $user->id)
                     ->pluck('users.id')
@@ -144,8 +145,8 @@ class AuthController extends Controller
 
                 SendFcmNotificationJob::sendToUsers(
                     $ownerIds,
-                    $joinedFamily->name,
-                    "{$user->name} joined {$joinedFamily->name}",
+                    $registeredFamily->name,
+                    "{$user->name} joined {$registeredFamily->name}",
                     [
                         'type' => 'family_invite',
                         'screen' => 'Family',
@@ -153,8 +154,11 @@ class AuthController extends Controller
                 );
             }
 
+            $tokenResult = $user->createToken('auth_token');
+            $tokenResult->accessToken->update(['family_id' => $registeredFamily?->id]);
+
             return $this->successResponse([
-                'access_token' => $user->createToken('auth_token')->plainTextToken,
+                'access_token' => $tokenResult->plainTextToken,
                 'user' => $user,
                 'families' => $user->families,
             ], __('User registered successfully.'), 201);
@@ -195,10 +199,16 @@ class AuthController extends Controller
                 return $this->errorResponse(__('Invalid credentials.'), 401);
             }
 
+            $families = $user->families;
+            $boundFamily = $families->first();
+
+            $tokenResult = $user->createToken('auth_token');
+            $tokenResult->accessToken->update(['family_id' => $boundFamily?->id]);
+
             return $this->successResponse([
-                'access_token' => $user->createToken('auth_token')->plainTextToken,
+                'access_token' => $tokenResult->plainTextToken,
                 'user' => $user,
-                'families' => $user->families,
+                'families' => $families,
             ], __('Login successful.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Login failed');
