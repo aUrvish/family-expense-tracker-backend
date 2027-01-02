@@ -105,17 +105,21 @@ class CategoryTest extends TestCase
         ]);
         $family->users()->attach($user->id, ['role' => 'owner']);
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $unboundUser = User::factory()->create();
+        $unboundToken = $unboundUser->createToken('unbound')->plainTextToken;
 
-        // 1. Without X-Family-Id header -> 400
-        $responseWithoutHeader = $this->withToken($token)
+        // 1. Token without family_id -> 400
+        $responseWithoutFamily = $this->withToken($unboundToken)
             ->getJson('/api/category');
 
-        $responseWithoutHeader->assertStatus(400);
+        $responseWithoutFamily->assertStatus(400);
 
-        // 2. With X-Family-Id header -> 200
+        $this->app['auth']->forgetGuards();
+
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        // 2. Token bound to family -> 200
         $responseWithHeader = $this->withToken($token)
-            ->withHeader('X-Family-Id', $family->id)
             ->getJson('/api/category');
 
         $responseWithHeader->assertStatus(200)

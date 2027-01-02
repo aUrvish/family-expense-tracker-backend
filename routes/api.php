@@ -30,6 +30,7 @@ Route::controller(AuthController::class)
             Route::post('/change-password', 'changePassword')->name('password.change');
             Route::post('/fcm-token', [FcmTokenController::class, 'store'])->name('fcm-token.store');
             Route::delete('/fcm-token', [FcmTokenController::class, 'destroy'])->name('fcm-token.destroy');
+            Route::post('/families/switch', [FamilyController::class, 'switch'])->name('families.switch');
 
             Route::middleware(IdentifyFamily::class)->group(function () {
                 Route::get('/profile', 'profile')->name('profile.show');

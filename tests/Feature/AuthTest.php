@@ -627,8 +627,10 @@ class AuthTest extends TestCase
         ]);
         $family->users()->attach($user->id, ['role' => 'member']);
 
+        $token = $user->createToken('auth_token')->accessToken;
+        $user->withAccessToken($token);
+
         $request = Request::create('/test-tenant', 'GET');
-        $request->headers->set('X-Family-Id', $family->id);
         $request->setUserResolver(fn () => $user);
 
         $middleware = new IdentifyFamily;
@@ -661,8 +663,11 @@ class AuthTest extends TestCase
         ]);
         $familyA->users()->attach($user->id, ['role' => 'owner']);
 
+        $token = $user->createToken('auth_token')->accessToken;
+        $token->update(['family_id' => $familyB->id]);
+        $user->withAccessToken($token);
+
         $request = Request::create('/test-tenant', 'GET');
-        $request->headers->set('X-Family-Id', $familyB->id);
         $request->setUserResolver(fn () => $user);
 
         $middleware = new IdentifyFamily;

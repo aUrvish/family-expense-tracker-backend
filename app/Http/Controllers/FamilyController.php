@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\SendFcmNotificationJob;
 use App\Models\Family;
 use App\Models\FamilyInvitation;
+use App\Models\PersonalAccessToken;
 use App\Services\FamilyCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -123,6 +124,11 @@ class FamilyController extends Controller
 
                 FamilyCache::bump($family->id);
 
+                $token = $user->currentAccessToken();
+                if ($token instanceof PersonalAccessToken) {
+                    $token->forceFill(['family_id' => $family->id])->save();
+                }
+
                 $ownerIds = $family->users()
                     ->wherePivot('role', 'owner')
                     ->where('users.id', '!=', $user->id)
@@ -159,6 +165,11 @@ class FamilyController extends Controller
 
                 return $family;
             });
+
+            $token = $user->currentAccessToken();
+            if ($token instanceof PersonalAccessToken) {
+                $token->forceFill(['family_id' => $family->id])->save();
+            }
 
             return $this->successResponse([
                 'family' => [
@@ -240,6 +251,47 @@ class FamilyController extends Controller
             return $this->successResponse($data, __('Family member profile retrieved successfully.'));
         } catch (Throwable $e) {
             return $this->handleException($e, 'Fetch family member profile failed');
+        }
+    }
+
+    /**
+     * Switch the active family bound to the current access token.
+     */
+    public function switch(Request $request): JsonResponse
+    {
+        try {
+            $validator = Validator::make($request->all(), [
+                'family_id' => ['required', 'uuid', 'exists:families,id'],
+            ]);
+
+            if ($validator->fails()) {
+                return $this->errorResponse(__('Validation failed.'), 422, $validator->errors());
+            }
+
+            $user = $request->user();
+            $family = $user->families()
+                ->where('families.id', $validator->validated()['family_id'])
+                ->first();
+
+            if (! $family) {
+                return $this->errorResponse(__('You do not belong to the selected family.'), 403);
+            }
+
+            $token = $user->currentAccessToken();
+            if ($token instanceof PersonalAccessToken) {
+                $token->forceFill(['family_id' => $family->id])->save();
+            }
+
+            return $this->successResponse([
+                'family' => [
+                    'id' => $family->id,
+                    'name' => $family->name,
+                    'currency' => $family->effectiveCurrency(),
+                    'role' => $family->pivot?->role ?? 'member',
+                ],
+            ], __('Switched family successfully.'));
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Switch family failed');
         }
     }
 }

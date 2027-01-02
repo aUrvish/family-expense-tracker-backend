@@ -104,10 +104,11 @@ class FamilyMemberTest extends TestCase
             'password' => 'secret123',
         ]);
         $familyA->users()->attach($user->id, ['role' => 'owner']);
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $tokenResult = $user->createToken('auth_token');
+        $tokenResult->accessToken->update(['family_id' => $familyB->id]);
+        $token = $tokenResult->plainTextToken;
 
         $this->withToken($token)
-            ->withHeader('X-Family-Id', $familyB->id)
             ->getJson('/api/family/members')
             ->assertStatus(403);
     }

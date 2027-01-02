@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\PersonalAccessToken;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -16,13 +17,16 @@ class IdentifyFamily
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $familyId = $request->header('X-Family-Id');
+        $user = $request->user();
+        $token = $user?->currentAccessToken();
+        $familyId = $token instanceof PersonalAccessToken
+            ? $token->family_id
+            : $user?->families()->value('families.id');
 
         if (! $familyId || ! Str::isUuid($familyId)) {
             abort(400, __('Family ID is required.'));
         }
 
-        $user = $request->user();
         $family = $user?->families()->where('families.id', $familyId)->first();
 
         if (! $family) {

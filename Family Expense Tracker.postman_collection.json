@@ -1060,6 +1060,42 @@
           }
         },
         {
+          "name": "Switch family",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/families/switch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "families",
+                "switch"
+              ]
+            },
+            "description": "Binds the authenticated user's current Sanctum access token to the specified family so subsequent requests do not require an X-Family-Id header.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"family_id\": \"{{familyId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Get dashboard",
           "request": {
             "method": "GET",
